@@ -126,7 +126,28 @@ function turret() {
   return g;
 }
 
-const MODELS = { vip: crown, arrange, shuffle: dice, turret };
+// lampadina con raggi
+function bulb() {
+  const g = new THREE.Group();
+  const glass = mat(0xfff08a, { roughness: 0.12, emissive: 0xffd21f, emissiveIntensity: 0.55 });
+  add(g, new THREE.SphereGeometry(0.55, 32, 24), glass, 0, 0.2, 0);
+  add(g, new THREE.CylinderGeometry(0.3, 0.2, 0.3, 24), mat(0xffd9a0, { roughness: 0.2, emissive: 0xffc24a, emissiveIntensity: 0.4 }), 0, -0.34, 0);
+  const metal = mat(0x8e96ad, { roughness: 0.35, metalness: 0.4 });
+  for (const [i, y] of [-0.52, -0.66, -0.8].entries()) add(g, new THREE.CylinderGeometry(0.24 - i * 0.03, 0.24 - i * 0.03, 0.1, 20), metal, 0, y, 0);
+  add(g, new THREE.SphereGeometry(0.1, 12, 8), mat(0x2d3144), 0, -0.9, 0);
+  const ray = mat(0xffc21a);
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * Math.PI - Math.PI * 0.07 + 0.0;
+    const x = Math.cos(a) * 0.82, y = 0.2 + Math.sin(a) * 0.82;
+    add(g, new RoundedBoxGeometry(0.2, 0.07, 0.07, 2, 0.03), ray, x, y, 0).rotation.z = a;
+  }
+  g.rotation.set(0.2, -0.35, 0);
+  g.scale.setScalar(0.95);
+  g.position.y = 0.05;
+  return g;
+}
+
+const MODELS = { vip: crown, arrange, shuffle: dice, turret, hint: bulb };
 
 export function renderBoosterIcons(size = 160) {
   const out = {};

@@ -68,7 +68,7 @@
   #st-diff.d1 { background: rgba(34,150,80,.9); } #st-diff.d2 { background: rgba(37,120,220,.9); } #st-diff.d3 { background: rgba(224,130,10,.92); }
   #st-diff.d4 { background: rgba(214,48,48,.92); } #st-diff.d5 { background: rgba(130,30,190,.95); }
   #banner { position: absolute; left: 0; right: 0; top: 19%; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; opacity: 0; transform: scale(.8); }
-  #banner.show { animation: ban 2.3s ease-out forwards; }
+  #banner.show { animation: ban 3.4s ease-out forwards; }
   #banner .b1 { font-size: 44px; font-weight: 900; color: #fff; text-shadow: 0 3px 0 rgba(60,20,110,.9), 0 0 14px rgba(0,0,0,.5); }
   #banner .b2 { font-size: 22px; font-weight: 900; padding: 4px 16px; border-radius: 16px; color: #fff; box-shadow: 0 3px 0 rgba(0,0,0,.3); }
   #banner .b2 .st { color: #ffd21f; letter-spacing: -1px; }
@@ -111,8 +111,8 @@
   .card button:active { transform: translateY(3px); box-shadow: 0 2px 0 #0e7a37; }
   .card button.alt { display: block; margin: 10px auto 0; padding: 10px 22px; font-size: 17px; background: linear-gradient(#5db4ff, #2f86f0); box-shadow: 0 4px 0 #1b5cb3; }
   #ov-extra { margin-bottom: 4px; }
-  #boosters { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 8px; padding: 0 12px max(8px, env(safe-area-inset-bottom)); pointer-events: none; }
-  .boost { pointer-events: auto; position: relative; width: 66px; padding: 4px 2px 4px; border: none; border-radius: 14px; background: linear-gradient(#5db4ff, #2f86f0); color: #fff; font: 800 10.5px "Trebuchet MS", system-ui, sans-serif; box-shadow: 0 5px 0 #1b5cb3, 0 8px 12px rgba(0,0,0,.25); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  #boosters { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 6px; padding: 0 8px max(8px, env(safe-area-inset-bottom)); pointer-events: none; }
+  .boost { pointer-events: auto; position: relative; width: 62px; padding: 4px 2px 4px; border: none; border-radius: 14px; background: linear-gradient(#5db4ff, #2f86f0); color: #fff; font: 800 10.5px "Trebuchet MS", system-ui, sans-serif; box-shadow: 0 5px 0 #1b5cb3, 0 8px 12px rgba(0,0,0,.25); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
   .boost .ico { font-size: 22px; line-height: 26px; filter: drop-shadow(0 2px 0 rgba(0,0,0,.2)); }
   .boost .ico { height: 34px; overflow: visible; display: flex; align-items: center; justify-content: center; }
   .ico3d { width: 44px; height: 44px; margin: -5px 0; display: block; filter: drop-shadow(0 2px 1px rgba(0,0,0,.35)); pointer-events: none; }
@@ -146,7 +146,7 @@
     <div class="chip2" id="st-score">⭐ <span id="st-score-n">0</span></div>
     <div class="chip2" id="st-coins" title="Negozio">🪙 <span id="st-coins-n">0</span> <b>+</b></div>
   </div>
-  <div id="banner"><div class="b1" id="bn-1"></div><div class="b2" id="bn-2"></div><div class="b3" id="bn-3"></div></div>
+  <div id="banner"><div class="b1" id="bn-1"></div><div class="b2" id="bn-2"></div><div class="b3" id="bn-3"></div><div class="b3" id="bn-4"></div></div>
   <div id="side">
     <button class="btn sm" id="snd" aria-label="Suono">🔊</button>
     <button class="btn sm" id="thm" aria-label="Tema">🎸</button>
@@ -154,6 +154,7 @@
   <div id="hint">Tocca un veicolo: se la strada è libera parte nella direzione della freccia e carica i passeggeri del suo colore.</div>
   <div id="aim"><div class="aim-t">Scegli il colore da eliminare</div><div id="aim-chips"></div></div>
   <div id="boosters">
+    <button class="boost" id="b-hint"><span class="ico">💡</span>Aiuto<span class="count">3</span></button>
     <button class="boost" id="b-vip"><span class="ico">👑</span>VIP<span class="count">1</span></button>
     <button class="boost" id="b-arrange"><span class="ico">🔀</span>Disporre<span class="count">1</span></button>
     <button class="boost" id="b-shuffle"><span class="ico">🎲</span>Mescola<span class="count">1</span></button>

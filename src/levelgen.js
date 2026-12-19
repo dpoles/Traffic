@@ -74,6 +74,11 @@ export function levelConfig(n) {
     designSlots: Math.min(SLOT_COUNT, 3 + Math.floor(kk / 8)),
     // probabilità che un veicolo inserito debba bloccarne un altro: catene di dipendenze più lunghe
     blockBias: lin(0, 0.97, 3, 60),
+    // ostacoli fissi (coni, barili, casse, barriere) che occupano una cella per sempre: dal livello 5
+    obstacles: kk >= 4 ? Math.min(8, 1 + Math.floor((kk - 4) / 5)) : 0,
+    // veicoli speciali: la polizia salta il traffico (dal livello ~7), la ruspa spazza via gli ostacoli (dal ~10)
+    policeCount: kk >= 6 ? (kk >= 24 ? 2 : 1) : 0,
+    plowCount: kk >= 9 ? 1 : 0,
     hard,
   };
 }
@@ -120,9 +125,14 @@ export function pathCells(v, cols, rows) {
   return out;
 }
 
-export function buildOccupancy(vehicles) {
+// id usato nella mappa di occupazione per le celle degli ostacoli fissi
+export const OBSTACLE_ID = -2;
+export const OBSTACLE_KINDS = ['cone', 'barrel', 'crate', 'barrier'];
+
+export function buildOccupancy(vehicles, obstacles = []) {
   const occ = new Map();
   for (const v of vehicles) for (const [x, y] of vehicleCells(v)) occ.set(x + ',' + y, v.id);
+  for (const o of obstacles) occ.set(o.x + ',' + o.y, OBSTACLE_ID);
   return occ;
 }
 
@@ -184,25 +194,28 @@ export function designBelt(parkedInit, gridOrder, slots, rnd) {
 }
 
 // Un ordine di uscita valido per i veicoli rimasti (scelta casuale tra quelli liberi).
-export function computeRemovalOrder(vehicles, cols, rows, rnd = Math.random) {
+export function computeRemovalOrder(vehicles, cols, rows, rnd = Math.random, obstacles = []) {
   const left = vehicles.slice();
+  let obs = obstacles.slice();
   const order = [];
   while (left.length) {
-    const occ = buildOccupancy(left);
-    const free = left.filter((v) => isPathClear(v, occ, cols, rows));
+    const occ = buildOccupancy(left, obs);
+    // la ruspa può passare sopra agli ostacoli (e li spazza via), ma non sopra ai veicoli
+    const vOcc = obs.length ? buildOccupancy(left) : occ;
+    const free = left.filter((v) => isPathClear(v, v.special === 'plow' ? vOcc : occ, cols, rows));
     if (!free.length) return null;
     const v = free[Math.floor(rnd() * free.length)];
     order.push(v);
     left.splice(left.indexOf(v), 1);
+    if (v.special === 'plow') {
+      const gone = new Set(pathCells(v, cols, rows).map(([x, y]) => x + ',' + y));
+      obs = obs.filter((o) => !gone.has(o.x + ',' + o.y));
+    }
   }
   return order;
 }
 
-// Disporre: riposiziona i veicoli dati in una nuova configurazione valida in cui escono
-// per primi quelli i cui colori servono prima nel nastro.
-// parkedRemaining: {colore: posti ancora da riempire sui veicoli già parcheggiati}.
-// Restituisce [{id, x, y, horiz, dir}] oppure null.
-export function rearrange(vehicles, cols, rows, belt, parkedRemaining, rnd = Math.random) {
+export function rearrange(vehicles, cols, rows, belt, parkedRemaining, rnd = Math.random, obstacles = []) {
   // priorità = posizione nel nastro del primo passeggero che servirà a quel veicolo
   const occurrences = {};
   belt.forEach((c, i) => (occurrences[c] = occurrences[c] || []).push(i));
@@ -232,7 +245,7 @@ export function rearrange(vehicles, cols, rows, belt, parkedRemaining, rnd = Mat
       [order[j], order[j + 1]] = [order[j + 1], order[j]];
     }
     const insertion = order.reverse();
-    const occ = new Map();
+    const occ = buildOccupancy([], obstacles);
     const result = [];
     let ok = true;
     for (const v of insertion) {
@@ -278,7 +291,53 @@ function tryGenerate(n, seed) {
   const placed = []; // in ordine di inserimento: l'ultimo inserito è il primo a poter uscire
   const occ = new Map();
 
+  // ostacoli fissi: occupano la cella per tutta la partita, quindi nessun veicolo può avere il percorso di uscita su di essi
+  const obstacles = [];
+  for (let i = 0, tries = 0; i < cfg.obstacles && tries < 200; tries++) {
+    const x = Math.floor(rnd() * cols), y = Math.floor(rnd() * rows);
+    if (occ.has(x + ',' + y)) continue;
+    obstacles.push({ x, y, kind: OBSTACLE_KINDS[(i + Math.floor(rnd() * 4)) % OBSTACLE_KINDS.length] });
+    occ.set(x + ',' + y, OBSTACLE_ID);
+    i++;
+  }
+  // un ostacolo "da ruspa": i veicoli inseriti prima della ruspa possono avere l'uscita su di esso, perché la ruspa
+  // (che esce prima di loro) lo spazza via. Per i veicoli inseriti dopo la ruspa resta un ostacolo normale.
+  const gate = cfg.plowCount > 0 && obstacles.length ? obstacles[Math.floor(rnd() * obstacles.length)] : null;
+  const gateKey = gate ? gate.x + ',' + gate.y : null;
+  const obstacleKeys = new Set(obstacles.map((o) => o.x + ',' + o.y).filter((k) => k !== gateKey));
+  const pocc = new Map(occ); // occupazione "per i percorsi": come occ, ma senza l'ostacolo da ruspa finché la ruspa non è inserita
+  if (gate) pocc.delete(gateKey);
+  let plowDone = !gate;
+  const plowAt = 2 + Math.floor(rnd() * 4); // la ruspa entra presto: finché la griglia è vuota è facile darle un percorso sull'ostacolo
+  const crossesGate = (v) => pathCells(v, cols, rows).some(([cx, cy]) => cx + ',' + cy === gateKey);
+  const put = (v) => {
+    placed.push(v);
+    for (const [cx, cy] of vehicleCells(v)) { occ.set(cx + ',' + cy, v.id); pocc.set(cx + ',' + cy, v.id); }
+  };
+  // inserisce la ruspa: furgone con il percorso di uscita che attraversa l'ostacolo da ruspa
+  const placePlow = () => {
+    const cands = [];
+    for (const horiz of [true, false]) {
+      const len = VEHICLE_TYPES.van.len;
+      const w = horiz ? len : 1, h = horiz ? 1 : len;
+      for (let x = 0; x + w <= cols; x++) for (let y = 0; y + h <= rows; y++) for (const dir of [1, -1]) {
+        const t = { id: placed.length, type: 'van', len, cap: 0, horiz, dir, x, y, color: 0, special: 'plow' };
+        if (vehicleCells(t).some(([cx, cy]) => occ.has(cx + ',' + cy))) continue;
+        if (!crossesGate(t) || !isPathClear(t, pocc, cols, rows)) continue;
+        cands.push(t);
+      }
+    }
+    if (!cands.length) return false;
+    const t = cands[Math.floor(rnd() * cands.length)];
+    t.cap = capacityFor('van', cfg.capMul, rnd);
+    put(t);
+    pocc.set(gateKey, OBSTACLE_ID); // d'ora in poi gli inserimenti non possono attraversarlo
+    plowDone = true;
+    return true;
+  };
+
   for (let attempt = 0; attempt < 4000 && placed.length < cfg.vehicles; attempt++) {
+    if (!plowDone && placed.length >= plowAt && !placePlow()) return null;
     const r = rnd();
     let type = 'car', acc = 0;
     for (const [t, q] of [['truck', cfg.truckRatio], ['coach', cfg.coachRatio], ['van', cfg.vanRatio]]) {
@@ -297,16 +356,18 @@ function tryGenerate(n, seed) {
     const v = { id: placed.length, type, len, cap, horiz, dir, x, y, color: 0 };
     if (vehicleCells(v).some(([cx, cy]) => occ.has(cx + ',' + cy))) continue;
     // il veicolo deve poter uscire quando tutti quelli inseriti prima di lui sono ancora in griglia
-    if (!isPathClear(v, occ, cols, rows)) continue;
+    if (!isPathClear(v, pocc, cols, rows)) continue;
+    // prima della ruspa, una parte dei veicoli ha l'uscita sull'ostacolo da ruspa: serve la ruspa per liberarli
+    if (!plowDone && rnd() < 0.4 && !crossesGate(v)) continue;
     // più il livello è alto, più si preferiscono veicoli che bloccano l'uscita di altri già inseriti
     if (cfg.blockBias > 0 && placed.length > 3 && rnd() < cfg.blockBias) {
       const mine = new Set(vehicleCells(v).map(([cx, cy]) => cx + ',' + cy));
       const blocks = placed.some((o) => pathCells(o, cols, rows).some(([cx, cy]) => mine.has(cx + ',' + cy)));
       if (!blocks) continue;
     }
-    placed.push(v);
-    for (const [cx, cy] of vehicleCells(v)) occ.set(cx + ',' + cy, v.id);
+    put(v);
   }
+  if (!plowDone && !placePlow()) return null;
 
   // Riempimento dei vuoti: un veicolo "inserito per primo" (esce per ultimo) può avere la strada bloccata
   // da chiunque, purché nessun altro veicolo debba passare sopra di lui. Così la griglia diventa fitta.
@@ -326,6 +387,7 @@ function tryGenerate(n, seed) {
     if (vehicleCells(v).some(([cx, cy]) => occ.has(cx + ',' + cy))) continue;
     const mine = new Set(vehicleCells(v).map(([cx, cy]) => cx + ',' + cy));
     if (placed.some((o) => pathCells(o, cols, rows).some(([cx, cy]) => mine.has(cx + ',' + cy)))) continue;
+    if (pathCells(v, cols, rows).some(([cx, cy]) => obstacleKeys.has(cx + ',' + cy))) continue; // gli ostacoli non spariscono mai
     placed.unshift(v);
     for (const [cx, cy] of vehicleCells(v)) occ.set(cx + ',' + cy, -1);
   }
@@ -337,10 +399,18 @@ function tryGenerate(n, seed) {
   // Veicoli jolly: qualunque veicolo tranne le moto
   const wildIds = new Set();
   if (placed.length >= 6) {
-    const cand = placed.filter((v) => true).map((v) => v.id);
+    const cand = placed.filter((v) => !v.special).map((v) => v.id);
     for (let i = 0; i < cfg.wildCount && cand.length; i++) wildIds.add(cand.splice(Math.floor(rnd() * cand.length), 1)[0]);
   }
   for (const v of placed) if (wildIds.has(v.id)) { v.wild = true; v.color = WILD; }
+
+  // Veicoli speciali (solo su veicoli non jolly): non cambiano la soluzione di progetto, aggiungono solo opzioni
+  const plain = placed.filter((v) => !v.wild);
+  const pick = (type, n, tag) => {
+    const c = plain.filter((v) => v.type === type && !v.special);
+    for (let i = 0; i < n && c.length; i++) c.splice(Math.floor(rnd() * c.length), 1)[0].special = tag;
+  };
+  pick('car', cfg.policeCount, 'police');
 
   // Colori: distribuzione bilanciata
   const normal = placed.filter((v) => !v.wild);
@@ -360,17 +430,22 @@ function tryGenerate(n, seed) {
     return null;
   }
 
-  return { n, seed, cols, rows, vehicles: placed, order, belt, designSlots: cfg.designSlots, ringShare: cfg.ringShare, targetVehicles: cfg.vehicles };
+  // veicoli che escono solo dopo che la ruspa ha spazzato via l'ostacolo: danno senso alla ruspa
+  const gated = gate ? placed.filter((v) => v.special !== 'plow' && crossesGate(v) && order.indexOf(v.id) > order.indexOf(placed.find((q) => q.special === 'plow').id)).length : 0;
+  return { n, seed, cols, rows, vehicles: placed, obstacles, gated, order, belt, designSlots: cfg.designSlots, ringShare: cfg.ringShare, targetVehicles: cfg.vehicles };
 }
 
 export function generateLevel(n) {
   let best = null;
+  const cfg0 = levelConfig(n);
   for (let i = 0; i < 60; i++) {
     const lvl = tryGenerate(n, n * 7919 + i * 104729 + 17);
     if (!lvl) continue;
     if (!simulateDesignSolution(lvl, lvl.designSlots)) continue;
-    if (!best || lvl.vehicles.length > best.vehicles.length) best = lvl;
-    if (lvl.vehicles.length >= lvl.targetVehicles) break;
+    // preferenza ai livelli con più veicoli e, se c'è la ruspa, con almeno un veicolo che aspetta che spazzi la strada
+    const score = (l) => l.vehicles.length + (l.gated > 0 ? 4 : 0);
+    if (!best || score(lvl) > score(best)) best = lvl;
+    if (lvl.vehicles.length >= lvl.targetVehicles && (lvl.gated > 0 || !lvl.obstacles.length || cfg0.plowCount === 0)) break;
   }
   return best;
 }

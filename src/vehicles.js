@@ -22,12 +22,11 @@ export const M = {
   tail: new THREE.MeshStandardMaterial({ color: 0xff3b3b, emissive: 0xb01212, emissiveIntensity: 0.6 }),
   amber: new THREE.MeshStandardMaterial({ color: 0xffa31a, emissive: 0xff8a00, emissiveIntensity: 0.8 }),
   plate: std(0xfdfdf2, { roughness: 0.5 }),
+  // lampeggianti della polizia (l'intensità si anima in main.js) e lama gialla della ruspa
+  sirenR: new THREE.MeshStandardMaterial({ color: 0xff2a3a, emissive: 0xff1020, emissiveIntensity: 1 }),
+  sirenB: new THREE.MeshStandardMaterial({ color: 0x2f6bff, emissive: 0x1a50ff, emissiveIntensity: 0.2 }),
+  plowY: std(0xffc21a, { roughness: 0.4 }),
   gold: new THREE.MeshBasicMaterial({ color: 0xffc933 }),
-  fur: std(0x9c5a28, { roughness: 0.9 }),
-  snout: std(0xdba868, { roughness: 0.9 }),
-  coat: std(0x2d5fae, { roughness: 0.7 }),
-  hat: std(0xd22f27, { roughness: 0.6 }),
-  case: std(0x7a4a25, { roughness: 0.7 }),
 };
 
 class Parts {
@@ -102,24 +101,6 @@ function rainbow(P, mats, x, y, len, W, starX, topY, sc = 1, roofX = starX, roof
   P.add(star.clone(), M.gold, starX, topY + 0.02, 0, 0, 0, 0, 0.17 * sc, 0.17 * sc, 0.17 * sc);
 }
 
-// Orsetto viaggiatore con cappello rosso, cappotto blu e valigia: una mascotte che viaggia sul tetto di
-// alcuni veicoli (solo decorazione). Guarda in avanti (+x).
-function bear(P, x, y, sc) {
-  const z0 = 0;
-  P.box(0.3 * sc, 0.3 * sc, 0.34 * sc, 0.1 * sc, M.coat, x, y + 0.17 * sc, z0); // cappotto
-  P.sphere(0.17 * sc, M.fur, x + 0.02 * sc, y + 0.46 * sc, z0); // testa
-  P.sphere(0.08 * sc, M.snout, x + 0.14 * sc, y + 0.42 * sc, z0, 1, 0.8, 1.2); // muso
-  P.sphere(0.032 * sc, M.dark, x + 0.215 * sc, y + 0.45 * sc, z0); // naso
-  for (const z of [-1, 1]) {
-    P.sphere(0.06 * sc, M.fur, x - 0.01 * sc, y + 0.58 * sc, z * 0.14 * sc); // orecchie
-    P.sphere(0.024 * sc, M.dark, x + 0.15 * sc, y + 0.5 * sc, z * 0.07 * sc); // occhi
-    P.sphere(0.06 * sc, M.fur, x + 0.04 * sc, y + 0.06 * sc, z * 0.13 * sc, 1.4, 0.8, 1); // piedini
-  }
-  P.cyl(0.2 * sc, 0.2 * sc, 0.025 * sc, M.hat, x + 0.01 * sc, y + 0.62 * sc, z0, 0, 0, 0, 16); // tesa del cappello
-  P.cyl(0.1 * sc, 0.13 * sc, 0.11 * sc, M.hat, x + 0.01 * sc, y + 0.69 * sc, z0, 0, 0, 0, 14); // cupola
-  P.box(0.15 * sc, 0.11 * sc, 0.2 * sc, 0.02 * sc, M.case, x - 0.02 * sc, y + 0.06 * sc, 0.3 * sc); // valigia
-}
-
 // ---- modelli --------------------------------------------------------------
 function moto(P, body, L) {
   P.wheel(0.36, 0, 0.2, 0.11);
@@ -139,7 +120,7 @@ function moto(P, body, L) {
   return 0.78;
 }
 
-function car(P, body, L, W, variant, mats, wild) {
+function car(P, body, L, W, variant, mats, wild, special) {
   const wy = 0.17;
   let topY;
   if (variant === 0) {
@@ -199,12 +180,21 @@ function car(P, body, L, W, variant, mats, wild) {
   }
   if (variant < 2) P.cyl(0.009, 0.009, 0.24, M.dark, -0.3 * L, topY + 0.07, 0.3, 0, 0, 0.35, 6); // antenna
   if (variant === 2) for (const z of [-0.18, 0.18]) P.box(L * 0.1, 0.02, 0.06, 0.008, M.dark, 0.31 * L, 0.455, z); // prese d'aria
+  if (special === 'police') {
+    // pattuglia: fascia bianca sulle fiancate, barra di lampeggianti rossi e blu sul tetto, faro cercapersone
+    const rx = variant === 1 ? -0.4 * L : variant === 2 ? -0.22 * L : -0.27 * L;
+    for (const z of [-1, 1]) P.box(L * 0.72, 0.07, 0.012, 0.004, M.white, -0.02 * L, 0.36, z * (W / 2 + 0.008));
+    P.box(0.24, 0.05, 0.8, 0.02, M.dark, rx, topY + 0.03, 0);
+    P.box(0.22, 0.11, 0.36, 0.04, M.sirenR, rx, topY + 0.09, -0.21);
+    P.box(0.22, 0.11, 0.36, 0.04, M.sirenB, rx, topY + 0.09, 0.21);
+    P.box(0.14, 0.014, 0.5, 0.005, M.white, 0.28 * L, 0.447, 0);
+  }
   for (const sx of [-0.3, 0.3]) for (const sz of [-1, 1]) P.wheel(sx * L, sz * (W / 2 - 0.01), wy);
   if (wild) rainbow(P, mats, 0, 0.29, L * 0.86, W, -0.34 * L, topY, 1, -0.07 * L, L * 0.34, topY - 0.0);
   return topY;
 }
 
-function van(P, body, L, W, mats, wild) {
+function van(P, body, L, W, mats, wild, special) {
   P.box(L * 0.97, 0.12, W * 0.86, 0.04, M.trim, 0, 0.2, 0);
   P.box(0.7 * L, 0.9, W, 0.14, body, -0.15 * L, 0.6, 0); // vano di carico + abitacolo
   P.box(0.32 * L, 0.46, W * 0.97, 0.12, body, 0.34 * L, 0.37, 0); // cofano
@@ -230,6 +220,13 @@ function van(P, body, L, W, mats, wild) {
   for (const z of [-1, 1]) P.box(0.02, 0.05, 0.05, 0.01, M.chrome, -L / 2 - 0.012, 0.6, z * 0.07);
   P.cyl(0.028, 0.028, 0.1, M.chrome, -L / 2 - 0.04, 0.14, 0.3, 0, 0, Math.PI / 2, 8);
   P.box(0.26, 0.05, 0.3, 0.02, M.white, 0.0 * L, 1.07, 0);
+  if (special === 'plow') {
+    // ruspa spazzaneve: lama gialla con righe nere, bracci idraulici, lampeggiante ambra sul tetto
+    P.box(0.3, 0.46, W * 1.2, 0.07, M.plowY, L / 2 + 0.14, 0.36, 0, 0.22);
+    for (let i = -2; i <= 2; i++) P.box(0.1, 0.46, 0.09, 0.005, M.dark, L / 2 + 0.2, 0.37, i * 0.22, 0.22); // strisce nere di avvertimento
+    for (const z of [-0.28, 0.28]) P.cyl(0.04, 0.04, 0.3, M.chrome, L / 2 - 0.05, 0.3, z, 0, 0, Math.PI / 2, 8);
+    P.cyl(0.07, 0.09, 0.1, M.amber, 0.16 * L, 1.1, 0, 0, 0, 0, 12);
+  }
   if (!wild) for (const z of [-1, 1]) {
     P.cyl(0.13, 0.13, 0.012, M.gold, -0.28 * L, 0.78, z * (W / 2 + 0.008), Math.PI / 2, 0, 0, 20);
     P.box(0.012, 0.1, 0.012, 0.004, M.dark, -0.28 * L, 0.78, z * (W / 2 + 0.018));
@@ -321,18 +318,10 @@ export function buildVehicleBody(v, mats) {
   let topY;
   switch (v.type) {
     case 'moto': topY = moto(P, body, L); break;
-    case 'van': topY = van(P, body, L, W, mats, v.wild); break;
+    case 'van': topY = van(P, body, L, W, mats, v.wild, v.special); break;
     case 'coach': topY = coach(P, body, L, W, mats, v.wild); break;
     case 'truck': topY = truck(P, body, L, W, mats, v.wild); break;
-    default: topY = car(P, body, L, W, v.id % 3, mats, v.wild);
-  }
-  // l'orsetto viaggia sul tetto di circa un veicolo su cinque (non su moto e jolly)
-  if (!v.wild && v.type !== 'moto' && v.id % 5 === 2) {
-    const var0 = v.id % 3;
-    if (v.type === 'car') bear(P, -0.33 * L, var0 === 0 ? 0.5 : var0 === 1 ? 0.79 : 0.445, 1.1);
-    else if (v.type === 'van') bear(P, -0.36 * L, 1.05, 1.35);
-    else if (v.type === 'coach') bear(P, 0.33 * L, 1.14, 1.35);
-    else bear(P, -0.4 * L, 1.395, 1.35);
+    default: topY = car(P, body, L, W, v.id % 3, mats, v.wild, v.special);
   }
   P.build(g, v.id);
   if (v.type === 'moto') {

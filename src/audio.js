@@ -190,6 +190,28 @@ export function createAudio(opts = {}) {
       }
       tone({ type: 'triangle', f0: hz(84), t: t + 0.42, dur: 0.25, vol: 0.12 });
     },
+    // sirena della polizia
+    siren() {
+      if (!live()) return;
+      const t = now();
+      tone({ type: 'sawtooth', f0: 700, f1: 1000, t, dur: 0.22, vol: 0.08 });
+      tone({ type: 'sawtooth', f0: 1000, f1: 700, t: t + 0.22, dur: 0.22, vol: 0.08 });
+      tone({ type: 'sawtooth', f0: 700, f1: 1000, t: t + 0.44, dur: 0.22, vol: 0.07 });
+    },
+    // ostacolo travolto dalla ruspa
+    smash() {
+      if (!live()) return;
+      const t = now();
+      noise({ t, dur: 0.25, vol: 0.2, type: 'lowpass', f0: 1800, f1: 300, q: 0.7 });
+      tone({ type: 'square', f0: 220, f1: 70, t, dur: 0.18, vol: 0.12 });
+    },
+    // suggerimento
+    hint() {
+      if (!live()) return;
+      const t = now();
+      tone({ type: 'sine', f0: hz(88), t, dur: 0.14, vol: 0.12 });
+      tone({ type: 'sine', f0: hz(95), t: t + 0.1, dur: 0.28, vol: 0.12 });
+    },
     // moneta guadagnata / acquisto nel negozio
     coin() {
       if (!live()) return;

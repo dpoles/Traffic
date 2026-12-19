@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { difficultyOf, generateLevel, simulateDesignSolution, buildOccupancy, isPathClear, vehicleCells, SLOT_COUNT } from '../src/levelgen.js';
+import { difficultyOf, generateLevel, simulateDesignSolution, buildOccupancy, isPathClear, pathCells, vehicleCells, SLOT_COUNT } from '../src/levelgen.js';
 
 let totalPass = 0;
 for (let n = 1; n <= 60; n++) {
@@ -14,17 +14,30 @@ for (let n = 1; n <= 60; n++) {
   }
   // l'ordine di progetto è realmente eseguibile sulla griglia
   const remaining = new Map(lvl.vehicles.map((v) => [v.id, v]));
+  // gli ostacoli non stanno sotto i veicoli; l'ordine di progetto è eseguibile con le regole del gioco:
+  // la ruspa passa sopra agli ostacoli (spazzandoli via) ma non sopra ai veicoli
+  const vcells = new Set();
+  for (const v of lvl.vehicles) for (const [x, y] of vehicleCells(v)) vcells.add(x + ',' + y);
+  for (const o of lvl.obstacles) assert.ok(!vcells.has(o.x + ',' + o.y), `L${n}: ostacolo sotto un veicolo`);
+  let obs = lvl.obstacles.slice();
   for (const id of lvl.order) {
-    const occ = buildOccupancy([...remaining.values()]);
-    assert.ok(isPathClear(remaining.get(id), occ, lvl.cols, lvl.rows), `L${n}: ordine non valido`);
+    const v = remaining.get(id);
+    const occ = buildOccupancy([...remaining.values()], obs);
+    const vOcc = buildOccupancy([...remaining.values()]);
+    assert.ok(isPathClear(v, v.special === 'plow' ? vOcc : occ, lvl.cols, lvl.rows), `L${n}: ordine non valido`);
+    if (v.special === 'plow') {
+      const gone = new Set(pathCells(v, lvl.cols, lvl.rows).map(([x, y]) => x + ',' + y));
+      assert.ok(obs.some((o) => gone.has(o.x + ',' + o.y)), `L${n}: la ruspa non incontra ostacoli`);
+      obs = obs.filter((o) => !gone.has(o.x + ',' + o.y));
+    }
     remaining.delete(id);
   }
   assert.ok(simulateDesignSolution(lvl, lvl.designSlots), `L${n}: non vincibile con ${lvl.designSlots} slot`);
   assert.ok(lvl.designSlots <= SLOT_COUNT);
   // quanti veicoli sono liberi subito (indicatore di difficoltà)
-  const occ = buildOccupancy(lvl.vehicles);
+  const occ = buildOccupancy(lvl.vehicles, lvl.obstacles);
   const free = lvl.vehicles.filter((v) => isPathClear(v, occ, lvl.cols, lvl.rows)).length;
-  if (n <= 12 || n % 10 === 0) console.log(`L${n}: ${lvl.cols}x${lvl.rows} veicoli ${lvl.vehicles.length}/${lvl.targetVehicles} liberi ${free} passeggeri ${lvl.belt.length}`);
+  if (n <= 12 || n % 10 === 0) console.log(`L${n}: ${lvl.cols}x${lvl.rows} veicoli ${lvl.vehicles.length}/${lvl.targetVehicles} ostacoli ${lvl.obstacles.length} liberi ${free} passeggeri ${lvl.belt.length}`);
   totalPass++;
 }
 const wildLevels = [];
@@ -34,6 +47,22 @@ assert.equal(Math.min(...wildLevels) >= 8, true, 'i jolly iniziano dal livello 8
 const types = new Set();
 for (let n = 1; n <= 60; n++) generateLevel(n).vehicles.forEach((v) => types.add(v.type));
 assert.deepEqual([...types].sort(), ['car', 'coach', 'truck', 'van']);
+// ostacoli e veicoli speciali: compaiono dai livelli previsti e solo su veicoli adatti
+let obsLevels = 0, policeLevels = 0, plowLevels = 0;
+for (let n = 1; n <= 60; n++) {
+  const lvl = generateLevel(n);
+  if (n < 5) assert.equal(lvl.obstacles.length, 0, `L${n}: ostacoli troppo presto`);
+  if (lvl.obstacles.length) obsLevels++;
+  if (lvl.vehicles.some((v) => v.special === 'police')) policeLevels++;
+  if (lvl.vehicles.some((v) => v.special === 'plow')) { plowLevels++; assert.ok(lvl.gated >= 1, `L${n}: la ruspa non libera nessun veicolo`); }
+  for (const v of lvl.vehicles) {
+    if (v.special === 'police') assert.equal(v.type, 'car'); 
+    if (v.special === 'plow') assert.equal(v.type, 'van');
+    if (v.special) assert.ok(!v.wild, `L${n}: speciale e jolly insieme`);
+  }
+}
+assert.ok(obsLevels > 40 && policeLevels > 40 && plowLevels > 40, `speciali/ostacoli rari: ${obsLevels}/${policeLevels}/${plowLevels}`);
+console.log(`OK: ostacoli in ${obsLevels} livelli, polizia in ${policeLevels}, ruspa in ${plowLevels}`);
 console.log(`OK: ${totalPass} livelli verificati (jolly in ${wildLevels.length} livelli)`);
 
 // ---- Booster: Mescola (designBelt da stato parziale) e Disporre (rearrange) ----
@@ -55,7 +84,7 @@ for (let n = 1; n <= 40; n++) {
   assert.equal(rest.length, remainingSeats, `L${n}: conteggio passeggeri residui`);
 
   // Mescola: nuovo nastro garantito risolvibile con l'ordine di uscita calcolato
-  const order = computeRemovalOrder(grid, lvl.cols, lvl.rows, rnd);
+  const order = computeRemovalOrder(grid, lvl.cols, lvl.rows, rnd, lvl.obstacles);
   assert.ok(order, `L${n}: ordine di uscita per i veicoli residui`);
   const slots = Math.max(parked.length, SLOT_COUNT - 1);
   const nb = designBelt(parked, order, slots, rnd);
@@ -67,7 +96,7 @@ for (let n = 1; n <= 40; n++) {
   // Disporre: configurazione valida, stessi veicoli, ordine esistente
   const pr = {};
   parked.forEach((e) => { if (!e.wild) pr[e.color] = (pr[e.color] || 0) + e.remaining; });
-  const res = rearrange(grid, lvl.cols, lvl.rows, rest, pr, rnd);
+  const res = rearrange(grid, lvl.cols, lvl.rows, rest, pr, rnd, lvl.obstacles);
   assert.ok(res, `L${n}: Disporre non trova una disposizione`);
   const moved = grid.map((v) => ({ ...v, ...res.find((r) => r.id === v.id) }));
   const seen = new Set();
@@ -75,7 +104,7 @@ for (let n = 1; n <= 40; n++) {
     assert.ok(x >= 0 && y >= 0 && x < lvl.cols && y < lvl.rows, `L${n}: Disporre fuori griglia`);
     assert.ok(!seen.has(x + ',' + y), `L${n}: Disporre sovrappone`); seen.add(x + ',' + y);
   }
-  assert.ok(computeRemovalOrder(moved, lvl.cols, lvl.rows, rnd), `L${n}: Disporre senza ordine di uscita`);
+  assert.ok(computeRemovalOrder(moved, lvl.cols, lvl.rows, rnd, lvl.obstacles), `L${n}: Disporre senza ordine di uscita`);
   boosterChecks++;
 }
 console.log(`OK: booster verificati su ${boosterChecks} livelli`);

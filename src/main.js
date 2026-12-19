@@ -3,7 +3,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Belt } from './belt.js';
 import { createAudio } from './audio.js';
-import { buildVehicleBody } from './vehicles.js';
+import { buildVehicleBody, M as VMAT } from './vehicles.js';
+import { makeObstacle } from './obstacles.js';
 import { renderBoosterIcons } from './icons.js';
 import {
   COLORS,
@@ -16,6 +17,8 @@ import {
   WILD,
   mulberry32,
   buildOccupancy,
+  pathCells,
+  OBSTACLE_ID,
   isPathClear,
   vehicleCells,
   vehicleDir,
@@ -53,6 +56,13 @@ const gridToWorld = (p, out = new THREE.Vector3()) => {
 const gridDir = (dx, dy) => {
   const c = Math.cos(GRID_ROT), sn = Math.sin(GRID_ROT);
   return [dx * c + dy * sn, -dx * sn + dy * c];
+};
+// il punto (coordinate del mondo) è sopra la plancia della griglia? (la polizia "salta" mentre ci passa sopra)
+const inBoard = (p) => {
+  const c = Math.cos(GRID_ROT), sn = Math.sin(GRID_ROT);
+  const px = p.x - gridCenter.x, pz = p.z - gridCenter.z;
+  const gx = px * c - pz * sn, gz = gridCenter.z + px * sn + pz * c;
+  return gx > boardRect.x0 - 0.3 && gx < boardRect.x1 + 0.3 && gz > boardRect.z0 - 0.3 && gz < boardRect.z1 + 0.3;
 };
 const GATE = new THREE.Vector3(0, 0, -3.0); // punto di uscita dei passeggeri
 
@@ -247,7 +257,7 @@ function makeVehicleMesh(v) {
   sh.renderOrder = -1;
   g.add(sh);
 
-  g.userData = { arrow, topY, L, badge };
+  g.userData = { arrow, topY, L, badge, shadow: sh };
   return g;
 }
 
@@ -566,6 +576,7 @@ const ui = {
   bArrange: document.getElementById('b-arrange'),
   bShuffle: document.getElementById('b-shuffle'),
   bTurret: document.getElementById('b-turret'),
+  bHint: document.getElementById('b-hint'),
   aim: document.getElementById('aim'),
   aimChips: document.getElementById('aim-chips'),
   stDiff: document.getElementById('st-diff'),
@@ -589,6 +600,7 @@ const BOOSTERS = {
   arrange: { name: 'Disporre', ico: '🔀', price: 30, desc: 'Riordina la griglia' },
   shuffle: { name: 'Mescola', ico: '🎲', price: 30, desc: 'Rimescola i passeggeri' },
   turret: { name: 'Torretta', ico: '🎯', price: 60, desc: 'Elimina un colore' },
+  hint: { name: 'Aiuto', ico: '💡', price: 15, desc: 'Evidenzia il veicolo da toccare' },
 };
 const BOOSTER_KEYS = Object.keys(BOOSTERS);
 // icone 3D (immagini disegnate una volta con three.js); se WebGL non basta restano le emoji
@@ -606,7 +618,7 @@ function loadProfile() {
   p.score = Number.isFinite(p.score) ? p.score : 0;
   p.best = p.best && typeof p.best === 'object' ? p.best : {}; // livello -> { score, stars }
   p.inv = p.inv && typeof p.inv === 'object' ? p.inv : {};
-  for (const k of BOOSTER_KEYS) p.inv[k] = Number.isFinite(p.inv[k]) ? Math.max(0, p.inv[k]) : 1;
+  for (const k of BOOSTER_KEYS) p.inv[k] = Number.isFinite(p.inv[k]) ? Math.max(0, p.inv[k]) : k === 'hint' ? 3 : 1;
   return p;
 }
 const profile = loadProfile();
@@ -623,7 +635,8 @@ function paintDiff(d) {
   ui.stName.textContent = d.name + (d.hard ? ' 🔥' : '');
   ui.stDiff.className = 'chip2 d' + d.stars;
 }
-function showBanner(n, d) {
+function showBanner(n, d, notes = []) {
+  document.getElementById('bn-4').innerHTML = notes.join('<br>');
   document.getElementById('bn-1').textContent = 'Livello ' + n;
   const b2 = document.getElementById('bn-2');
   b2.innerHTML = '<span class="st">' + '★'.repeat(d.stars) + '</span> ' + d.name;
@@ -633,6 +646,36 @@ function showBanner(n, d) {
   void ui.banner.offsetWidth; // riavvia l'animazione
   ui.banner.classList.add('show');
 }
+
+const HINT_DEFAULT = document.getElementById('hint').textContent;
+let toastT = 0;
+function toast(text) {
+  ui.hint.textContent = text;
+  ui.hint.classList.add('show');
+  clearTimeout(toastT);
+  toastT = setTimeout(() => ui.hint.classList.remove('show'), 2400);
+}
+
+// anello luminoso che indica il veicolo suggerito
+const hintRing = (() => {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 128;
+  const x = c.getContext('2d');
+  x.shadowColor = '#ffd21f'; x.shadowBlur = 14;
+  x.strokeStyle = '#ffe36a'; x.lineWidth = 13;
+  x.beginPath(); x.roundRect(16, 16, 224, 96, 34); x.stroke();
+  x.stroke();
+  x.stroke();
+  x.fillStyle = 'rgba(255,226,106,0.16)'; x.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  m.visible = false;
+  m.raycast = () => {};
+  m.renderOrder = 5;
+  scene.add(m);
+  return m;
+})();
 
 let G = null; // stato del livello corrente
 const tmp = new THREE.Vector3();
@@ -645,6 +688,8 @@ function clearLevel() {
     v.mesh.traverse((o) => o.isMesh && o.geometry.dispose());
     v.mesh.userData.badge.sprite.material.map.dispose();
   });
+  G.obstacles.forEach((o) => scene.remove(o.mesh)); // geometrie e materiali degli ostacoli sono condivisi
+  hintRing.visible = false;
   G.belt.dispose();
 }
 
@@ -684,6 +729,15 @@ function startLevel(n) {
     return v;
   });
 
+  const obstacles = lvl.obstacles.map((o) => {
+    const mesh = makeObstacle(o.kind);
+    mesh.position.copy(gridToWorld(new THREE.Vector3(cellX(o.x, lvl.cols), 0, cellZ(o.y))));
+    mesh.rotation.y = GRID_ROT;
+    mesh.scale.setScalar(CELL * 1.02);
+    scene.add(mesh);
+    return { ...o, mesh, dead: false };
+  });
+
   const belt = new Belt(scene, personGeo, PALETTE, GATE.z);
   Object.assign(belt.colors, { wall: TH().wall, border: TH().border, floor: TH().floor });
   belt.build(lvl.belt, lvl.ringShare);
@@ -692,9 +746,12 @@ function startLevel(n) {
     n,
     level: lvl,
     vehicles,
-    occ: buildOccupancy(vehicles),
+    obstacles,
+    occ: buildOccupancy(vehicles, obstacles),
     slots: new Array(TOTAL_SLOTS).fill(null),
     vipActive: false,
+    hintId: -1,
+    hintT: 0,
     boosters: profile.inv, // i bonus si accumulano: restano a disposizione anche nei livelli successivi
     diff: difficultyOf(n),
     base: 0, // punti grezzi (prima del moltiplicatore di difficoltà)
@@ -727,8 +784,13 @@ function startLevel(n) {
   paintDiff(G.diff);
   paintScore();
   paintCoins();
-  showBanner(n, G.diff);
+  const notes = [];
+  if (vehicles.some((v) => v.special === 'police')) notes.push('🚓 La polizia salta il traffico');
+  if (vehicles.some((v) => v.special === 'plow')) notes.push('🚜 La ruspa spazza via gli ostacoli');
+  else if (obstacles.length) notes.push('🚧 Gli ostacoli non si spostano');
+  showBanner(n, G.diff, notes);
   ui.overlay.classList.remove('show');
+  ui.hint.textContent = HINT_DEFAULT;
   ui.hint.classList.toggle('show', n === 1);
   paintVipSlot(false);
   refreshBoosters();
@@ -847,7 +909,19 @@ function tapVehicle(id) {
   const v = G.vehicles[id];
   if (!v || v.state !== 'grid' || G.phase !== 'play' || G.arrangeT > 0) return false;
   const slotIndex = freeSlot();
-  const free = isPathClear(v, G.occ, G.level.cols, G.level.rows);
+  const { cols, rows } = G.level;
+  const normal = isPathClear(v, G.occ, cols, rows);
+  let free = normal;
+  v.jump = false;
+  const only = (keep) => new Map([...G.occ].filter(([, who]) => keep(who)));
+  if (!normal && v.special === 'police') {
+    // la polizia salta le auto, ma non gli ostacoli fissi
+    free = isPathClear(v, only((who) => who === OBSTACLE_ID), cols, rows);
+    v.jump = free;
+  } else if (!normal && v.special === 'plow') {
+    // la ruspa non può passare sopra ai veicoli, però spazza via gli ostacoli
+    free = isPathClear(v, only((who) => who !== OBSTACLE_ID), cols, rows);
+  }
   if (!free || slotIndex < 0) {
     v.shake = 0.35;
     v.mesh.userData.arrow.material = arrowBadMat;
@@ -858,9 +932,20 @@ function tapVehicle(id) {
   sfx.tap();
   ui.hint.classList.remove('show');
   for (const [x, y] of vehicleCells(v)) G.occ.delete(x + ',' + y);
+  if (v.special === 'plow') {
+    // gli ostacoli sul percorso saltano in aria al passaggio della ruspa
+    pathCells(v, cols, rows).forEach(([x, y], i) => {
+      const o = G.obstacles.find((q) => !q.dead && q.killAt === undefined && q.x === x && q.y === y);
+      if (!o) return;
+      G.occ.delete(x + ',' + y);
+      o.killAt = G.time + 0.3 + i * 0.09;
+    });
+  }
+  if (v.special === 'police') sfx.siren();
   v.slot = slotIndex;
   v.seq = G.seqCounter++;
   G.slots[slotIndex] = v;
+  if (G.hintId === v.id) G.hintT = 0;
   startDrive(v, slotIndex);
   return true;
 }
@@ -974,6 +1059,40 @@ function update(dt) {
   if (!G) return;
   G.time += dt;
 
+  // lampeggianti della polizia (rosso e blu alternati)
+  const flash = Math.floor(G.time * 5) % 2;
+  VMAT.sirenR.emissiveIntensity = flash ? 0.1 : 1.2;
+  VMAT.sirenB.emissiveIntensity = flash ? 1.2 : 0.1;
+
+  // ostacoli travolti dalla ruspa: esplodono in una nuvola di polvere
+  for (const o of G.obstacles) {
+    if (o.killAt !== undefined && !o.dead && G.time >= o.killAt) {
+      o.dead = true;
+      o.t = 0;
+      spawnDust(o.mesh.position.x, o.mesh.position.z, 8, 1.6, 0xffc27a);
+      sfx.smash();
+    }
+    if (o.dead && o.mesh.visible) {
+      o.t += dt;
+      o.mesh.position.y = Math.max(0, 2.6 * o.t - 7 * o.t * o.t) + 0.0;
+      o.mesh.rotation.y += dt * 14;
+      o.mesh.rotation.z = o.t * 5;
+      o.mesh.scale.setScalar(Math.max(0.01, CELL * (1 - o.t / 0.5)));
+      if (o.t > 0.5) o.mesh.visible = false;
+    }
+  }
+
+  // anello del suggerimento
+  const hv = G.hintT > 0 ? G.vehicles[G.hintId] : null;
+  if (hv && hv.state === 'grid') {
+    G.hintT -= dt;
+    hintRing.visible = true;
+    hintRing.position.set(hv.mesh.position.x, 0.04, hv.mesh.position.z);
+    hintRing.rotation.y = hv.mesh.rotation.y;
+    hintRing.scale.set((hv.mesh.userData.L + 0.55) * GRID_SC, 1, 1.45 * GRID_SC);
+    hintRing.material.opacity = 0.6 + 0.4 * Math.sin(G.time * 9);
+  } else hintRing.visible = false;
+
   // veicoli
   for (const v of G.vehicles) {
     const m = v.mesh;
@@ -983,12 +1102,20 @@ function update(dt) {
       a.d += a.speed * dt;
       const h = sampleAnim(a, a.d, tmp);
       m.position.copy(tmp);
+      if (v.jump) {
+        // la polizia salta sopra al traffico finché è sulla plancia della griglia
+        v.lift = (v.lift || 0) + ((inBoard(tmp) ? 0.9 : 0) - (v.lift || 0)) * Math.min(1, dt * 10);
+        m.position.y = v.lift;
+        m.userData.shadow.visible = v.lift < 0.08;
+      }
       v.heading = angleLerp(v.heading, h, Math.min(1, dt * 14));
       m.rotation.y = v.heading;
       m.scale.setScalar(m.scale.x + (v.psc - m.scale.x) * Math.min(1, dt * 3));
       if (a.d >= a.total) {
         v.state = 'parked';
         m.position.set(SLOT_X(v.slot), 0, SLOT_Z);
+        m.userData.shadow.visible = true;
+        v.jump = false;
         v.heading = Math.PI / 2 + SLOT_ROT; // frontale verso il nastro (−z), inclinato come lo slot
         m.rotation.y = v.heading;
         m.userData.arrow.visible = false;
@@ -1315,6 +1442,7 @@ function refreshBoosters() {
   set(ui.bArrange, G.boosters.arrange, false);
   set(ui.bShuffle, G.boosters.shuffle, false);
   set(ui.bTurret, G.boosters.turret, G.belt.count() < 1);
+  set(ui.bHint, G.boosters.hint, false);
   if (G.phase !== 'play') hideAim();
 }
 
@@ -1338,12 +1466,30 @@ function currentState() {
   return { parked, grid };
 }
 
+const aliveObstacles = () => G.obstacles.filter((o) => !o.dead && o.killAt === undefined);
+
+// Aiuto: evidenzia il prossimo veicolo da toccare secondo l'ordine di uscita calcolato per il livello
+function useHint() {
+  if (!G || G.phase !== 'play' || G.boosters.hint <= 0 || G.arrangeT > 0) return false;
+  const v = G.plan.map((id) => G.vehicles[id]).find((q) => q.state === 'grid');
+  if (!v) return false;
+  if (freeSlot() < 0) { toast('Slot pieni: aspetta che parta un veicolo'); return false; }
+  G.boosters.hint--;
+  G.used++;
+  G.hintId = v.id;
+  G.hintT = 6;
+  sfx.hint();
+  toast('Tocca il veicolo evidenziato');
+  refreshBoosters();
+  return true;
+}
+
 // Mescola: rimescola i passeggeri rimasti, in modo che il livello sia di nuovo risolvibile
 function useShuffle() {
   if (G.boosters.shuffle <= 0 || G.belt.count() < 2) return false;
   const { parked, grid } = currentState();
   const rnd = mulberry32((Math.random() * 1e9) | 0);
-  const order = computeRemovalOrder(grid, G.level.cols, G.level.rows, rnd);
+  const order = computeRemovalOrder(grid, G.level.cols, G.level.rows, rnd, aliveObstacles());
   if (!order) return false;
   const parkedInit = parked.map((v) => ({ color: v.wild ? WILD : v.color, remaining: v.cap - v.reserved, wild: !!v.wild })).filter((e) => e.remaining > 0);
   const total = parkedInit.reduce((t, e) => t + e.remaining, 0) + order.reduce((t, v) => t + v.cap, 0);
@@ -1369,7 +1515,7 @@ function useArrange() {
   if (grid.length < 2) return false;
   const pr = {};
   for (const v of parked) if (!v.wild) pr[v.color] = (pr[v.color] || 0) + (v.cap - v.reserved);
-  const res = rearrange(grid, G.level.cols, G.level.rows, G.belt.remaining().map((p) => p.color), pr);
+  const res = rearrange(grid, G.level.cols, G.level.rows, G.belt.remaining().map((p) => p.color), pr, Math.random, aliveObstacles());
   if (!res) return false;
   for (const r of res) {
     const v = G.vehicles[r.id];
@@ -1393,7 +1539,9 @@ function useArrange() {
     v.shake = 0;
     v.mesh.userData.arrow.material = arrowMat;
   }
-  G.occ = buildOccupancy(G.vehicles.filter((v) => v.state === 'grid'));
+  G.occ = buildOccupancy(G.vehicles.filter((v) => v.state === 'grid'), aliveObstacles());
+  G.plan = res.map((r) => r.id).reverse(); // l'ordine di uscita è l'inverso dell'inserimento
+  G.hintT = 0;
   G.arrangeT = 0.95;
   sfx.arrange();
   G.boosters.arrange--;
@@ -1575,6 +1723,7 @@ const withStock = (key, fn) => () => {
   if (G.boosters[key] <= 0) { openShop(); return; }
   fn();
 };
+ui.bHint.addEventListener('click', withStock('hint', useHint));
 ui.bVip.addEventListener('click', withStock('vip', useVip));
 ui.bShuffle.addEventListener('click', withStock('shuffle', useShuffle));
 ui.bArrange.addEventListener('click', withStock('arrange', useArrange));
@@ -1715,6 +1864,6 @@ window.__game = {
   get inv() { return profile.inv; },
   refill: (n = 5) => { for (const k of BOOSTER_KEYS) profile.inv[k] = n; G && refreshBoosters(); },
   buy: buyBooster,
-  boost: (name, arg) => ({ vip: useVip, shuffle: useShuffle, arrange: useArrange, turret: useTurret })[name](arg),
+  boost: (name, arg) => ({ vip: useVip, shuffle: useShuffle, arrange: useArrange, turret: useTurret, hint: useHint })[name](arg),
   step: (dt, n = 1) => { for (let i = 0; i < n; i++) update(dt); },
 };
