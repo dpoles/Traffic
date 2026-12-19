@@ -190,6 +190,14 @@ export function createAudio(opts = {}) {
       }
       tone({ type: 'triangle', f0: hz(84), t: t + 0.42, dur: 0.25, vol: 0.12 });
     },
+    // moneta guadagnata / acquisto nel negozio
+    coin() {
+      if (!live()) return;
+      const t = now();
+      tone({ type: 'square', f0: hz(83), t, dur: 0.08, vol: 0.09 });
+      tone({ type: 'square', f0: hz(88), t: t + 0.07, dur: 0.22, vol: 0.09 });
+      tone({ type: 'sine', f0: hz(95), t: t + 0.07, dur: 0.3, vol: 0.05 });
+    },
     // la torretta si apre
     turretOn() {
       if (!live()) return;

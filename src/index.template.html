@@ -20,11 +20,11 @@
   #pause i:first-child { left: 12px; } #pause i:last-child { right: 12px; }
   #pause.on i:first-child { left: 16px; width: 0; height: 0; border-radius: 0; background: none; border-left: 15px solid #fff; border-top: 10px solid transparent; border-bottom: 10px solid transparent; top: 13px; }
   #pause.on i:last-child { display: none; }
-  #next { position: absolute; top: 64px; right: 12px; }
+  #next { position: absolute; top: 100px; right: 12px; }
   #next { display: flex; align-items: center; gap: 6px; width: 46px; height: 46px; justify-content: center; border-radius: 14px; background: rgba(255,255,255,.85); box-shadow: 0 4px 0 rgba(0,0,0,.15); flex-direction: column; font-size: 9px; font-weight: 800; color: #555; line-height: 1; }
   #next i { display: block; width: 22px; height: 22px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.2); background: #ccc; }
   #level { pointer-events: auto; cursor: pointer; }
-  #side { position: absolute; top: 64px; left: 12px; display: flex; flex-direction: column; gap: 8px; }
+  #side { position: absolute; top: 100px; left: 12px; display: flex; flex-direction: column; gap: 8px; }
   .btn.sm { width: 40px; height: 40px; border-radius: 12px; font-size: 19px; padding: 0; line-height: 40px; }
   .btn.sm.off { background: linear-gradient(#b7bccb, #8f95a8); box-shadow: 0 4px 0 #6c7288, 0 6px 10px rgba(0,0,0,.25); }
   /* tema rock */
@@ -48,12 +48,58 @@
   #levels.show { display: flex; }
   #levels .card { width: 90%; max-height: 82%; display: flex; flex-direction: column; padding: 18px 14px 16px; }
   #lv-grid { overflow-y: auto; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 6px 4px 12px; margin-bottom: 8px; }
-  #lv-grid button { padding: 0; height: 48px; border-radius: 14px; font-size: 18px; box-shadow: 0 4px 0 #0e7a37; position: relative; }
+  #lv-grid button { padding: 0; height: 54px; border-radius: 14px; font-size: 18px; line-height: 1.1; box-shadow: 0 4px 0 #0e7a37; position: relative; }
+  #lv-grid button small { display: block; font-size: 9px; letter-spacing: 0; color: #d9ffe6; margin-top: 1px; min-height: 11px; }
+  #lv-grid button small.perf { color: #ffe36a; font-size: 10px; }
+  #lv-tot { margin: -4px 0 8px; font-size: 14px; font-weight: 800; color: #555; }
+  .rock #lv-tot { color: #c8c6d4; }
   #lv-grid button.done { background: linear-gradient(#5db4ff, #2f86f0); box-shadow: 0 4px 0 #1b5cb3; }
   #lv-grid button.hard { outline: 3px solid #ff7a1a; }
   #lv-grid button.hard::after { content: '🔥'; position: absolute; top: -9px; right: -6px; font-size: 13px; }
   #lv-grid button.cur { outline: 3px solid #7b2ff7; }
   #lv-grid button:disabled { background: linear-gradient(#b7bccb, #8f95a8); box-shadow: 0 4px 0 #6c7288; color: #e8eaf2; cursor: default; }
+  /* difficoltà, punteggio e monete */
+  #stats { position: absolute; top: max(58px, calc(env(safe-area-inset-top) + 50px)); left: 0; right: 0; display: flex; justify-content: center; gap: 6px; padding: 0 8px; pointer-events: none; }
+  .chip2 { pointer-events: auto; display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 14px; background: rgba(40,30,70,.78); color: #fff; font: 800 13px "Trebuchet MS", system-ui, sans-serif; box-shadow: 0 2px 0 rgba(0,0,0,.25); white-space: nowrap; }
+  .chip2 .st { color: #ffd21f; letter-spacing: -1px; text-shadow: 0 1px 0 rgba(0,0,0,.4); }
+  .chip2 .st i { font-style: normal; color: rgba(255,255,255,.3); }
+  #st-coins { cursor: pointer; background: linear-gradient(#ffd21f, #e08a00); color: #3a2200; box-shadow: 0 3px 0 #8a5200; }
+  #st-coins:active { transform: translateY(2px); box-shadow: 0 1px 0 #8a5200; }
+  #st-diff.d1 { background: rgba(34,150,80,.9); } #st-diff.d2 { background: rgba(37,120,220,.9); } #st-diff.d3 { background: rgba(224,130,10,.92); }
+  #st-diff.d4 { background: rgba(214,48,48,.92); } #st-diff.d5 { background: rgba(130,30,190,.95); }
+  #banner { position: absolute; left: 0; right: 0; top: 19%; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; opacity: 0; transform: scale(.8); }
+  #banner.show { animation: ban 2.3s ease-out forwards; }
+  #banner .b1 { font-size: 44px; font-weight: 900; color: #fff; text-shadow: 0 3px 0 rgba(60,20,110,.9), 0 0 14px rgba(0,0,0,.5); }
+  #banner .b2 { font-size: 22px; font-weight: 900; padding: 4px 16px; border-radius: 16px; color: #fff; box-shadow: 0 3px 0 rgba(0,0,0,.3); }
+  #banner .b2 .st { color: #ffd21f; letter-spacing: -1px; }
+  #banner .b3 { font-size: 15px; font-weight: 800; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
+  @keyframes ban { 0% { opacity: 0; transform: scale(.7); } 12% { opacity: 1; transform: scale(1.06); } 20% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: scale(1); } }
+  .card .sum { text-align: left; margin: 0 0 14px; padding: 10px 14px; border-radius: 14px; background: #f3effa; color: #333; font-size: 15px; line-height: 1.6; }
+  .card .sum b { float: right; color: #5b21b6; }
+  .card .sum .tot { margin-top: 4px; padding-top: 4px; border-top: 2px dashed #cbbfe6; font-weight: 900; }
+  .card .sum .tot b { color: #c27a00; }
+  .card .stars3 { font-size: 34px; letter-spacing: 2px; color: #ffc400; text-shadow: 0 2px 0 rgba(0,0,0,.25); margin: -2px 0 8px; }
+  .card .stars3 i { font-style: normal; color: #d8d3e6; text-shadow: none; }
+  .card .rec { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 9px; background: #ff4a5e; color: #fff; font-size: 11px; font-weight: 900; vertical-align: 2px; }
+  #shop { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(30,20,60,.6); z-index: 6; }
+  #shop.show { display: flex; }
+  #shop .card { width: 92%; padding: 18px 14px 16px; }
+  #shop-coins { display: inline-block; margin: 0 0 12px; padding: 4px 16px; border-radius: 16px; background: linear-gradient(#ffd21f, #e08a00); color: #3a2200; font-size: 20px; font-weight: 900; box-shadow: 0 3px 0 #8a5200; }
+  .shop-row { display: flex; align-items: center; gap: 10px; text-align: left; padding: 8px 10px; margin-bottom: 8px; border-radius: 14px; background: #f3effa; color: #333; }
+  .shop-row .ico { font-size: 28px; width: 40px; text-align: center; }
+  .shop-row .nm { flex: 1; font-size: 16px; font-weight: 900; line-height: 1.15; }
+  .shop-row .nm small { display: block; font-size: 12px; font-weight: 700; color: #777; }
+  .shop-row button { padding: 8px 12px; font-size: 16px; border-radius: 12px; min-width: 76px; background: linear-gradient(#ffd21f, #e08a00); color: #3a2200; box-shadow: 0 4px 0 #8a5200; }
+  .shop-row button:disabled { background: linear-gradient(#b7bccb, #8f95a8); box-shadow: 0 4px 0 #6c7288; color: #eef; cursor: default; }
+  .boost.empty .count { background: #ff9d00; font-size: 15px; line-height: 17px; }
+  .boost.empty { opacity: .92; }
+  .rock .chip2 { background: rgba(20,18,30,.85); border: 1px solid #e0192f; }
+  .rock #st-coins { border: none; }
+  .rock .card .sum, .rock .shop-row { background: #2a2736; color: #ddd; }
+  .rock .card .sum b { color: #ffd21f; }
+  .rock .card .sum .tot { border-color: #5a2430; }
+  .rock .shop-row .nm small { color: #9a98aa; }
+  .rock #lv-grid button small { color: #ffd0d6; }
   #hint { position: absolute; left: 50%; top: 44%; transform: translateX(-50%); background: rgba(40,30,70,.82); color: #fff; padding: 10px 16px; border-radius: 14px; font-size: 15px; text-align: center; width: 84%; opacity: 0; transition: opacity .4s; pointer-events: none; }
   #hint.show { opacity: 1; }
   #overlay { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(30,20,60,.55); }
@@ -91,6 +137,12 @@
     <button class="btn" id="pause" aria-label="Pausa"><i></i><i></i></button>
     <div id="next" title="Colore del prossimo passeggero">PROSSIMO<i id="next-color"></i></div>
   </div>
+  <div id="stats">
+    <div class="chip2" id="st-diff"><span class="st" id="st-stars"></span><span id="st-name"></span></div>
+    <div class="chip2" id="st-score">⭐ <span id="st-score-n">0</span></div>
+    <div class="chip2" id="st-coins" title="Negozio">🪙 <span id="st-coins-n">0</span> <b>+</b></div>
+  </div>
+  <div id="banner"><div class="b1" id="bn-1"></div><div class="b2" id="bn-2"></div><div class="b3" id="bn-3"></div></div>
   <div id="side">
     <button class="btn sm" id="snd" aria-label="Suono">🔊</button>
     <button class="btn sm" id="thm" aria-label="Tema">🎸</button>
@@ -103,7 +155,8 @@
     <button class="boost" id="b-shuffle"><span class="ico">🎲</span>Mescola<span class="count">1</span></button>
     <button class="boost" id="b-turret"><span class="ico">🎯</span>Torretta<span class="count">1</span></button>
   </div>
-  <div id="levels"><div class="card"><h2>Livelli</h2><div id="lv-grid"></div><button class="alt" id="lv-close">Chiudi</button></div></div>
+  <div id="levels"><div class="card"><h2>Livelli</h2><div id="lv-tot"></div><div id="lv-grid"></div><button class="alt" id="lv-close">Chiudi</button></div></div>
+  <div id="shop"><div class="card"><h2>Negozio bonus</h2><div id="shop-coins"></div><div id="shop-rows"></div><button class="alt" id="shop-close">Chiudi</button></div></div>
   <div id="overlay"><div class="card"><h2 id="ov-title"></h2><p id="ov-text"></p><div id="ov-extra"></div><button id="ov-btn"></button></div></div>
 </div>
 <script>

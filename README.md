@@ -14,13 +14,13 @@ Prototipo 3D (HTML + three.js) di un puzzle in stile "parking jam" con passegger
 
 La scala segue il gioco originale: griglia fino a 9×9 con veicoli grandi che occupano tutta la larghezza, passeggeri grandi e fitti (anello a 3 colonne, rami da 3 colonne che escono dallo schermo). I passeggeri sono disegnati con una sola `InstancedMesh`, quindi la folla costa pochissimo.
 
-## Booster (1 uso ciascuno per livello, `BOOSTER_USES` in `src/main.js`)
+## Booster (si accumulano nell'inventario, vedi «Punteggio, monete e negozio»)
 
 - 👑 **VIP**: sblocca lo slot extra a sinistra (il sesto). Viene usato solo quando i 5 normali sono pieni.
 - 🔀 **Disporre**: riorganizza con un'animazione i veicoli ancora in griglia, in modo che escano più facilmente per primi quelli i cui colori servono prima nel nastro. La nuova disposizione è sempre valida (esiste un ordine di uscita).
 - 🎲 **Mescola**: rimescola i colori dei passeggeri rimasti (anello e rami). Il nuovo ordine è calcolato a partire dallo stato attuale, quindi il livello torna sicuramente risolvibile.
 
-Quando si perde per slot pieni, la schermata propone di usare Mescola o VIP (se ancora disponibili) e continuare la partita.
+Quando si perde per slot pieni, la schermata propone di usare Mescola o VIP (se ne hai) e continuare la partita, oppure di aprire il negozio.
 
 ## Usare il gioco
 
@@ -48,6 +48,15 @@ Slot extra sbloccabili con monete/pubblicità, ricompense per ottenere più boos
 - I livelli sono illimitati e si scelgono toccando il titolo "Livello N" (sbloccati man mano; ogni 5 livelli ce n'è uno "duro", segnato con 🔥).
 - La difficoltà cresce a lungo: griglia fino a 9×9 (le celle restano grandi), fino a ~42 veicoli, 3→8 colori, capienze maggiori, più veicoli che si bloccano a vicenda e, dal livello ~25, una soluzione che usa tutti e 5 gli slot (nessun margine).
 - Veicoli: auto (2 celle: berlina, utilitaria, sportiva), furgone (3), corriera (4, dal livello 6) e camion (4, dal livello 10), questi ultimi molto capienti. I modelli sono in `src/vehicles.js`.
+
+## Punteggio, monete e negozio
+
+- **Difficoltà**: ogni livello mostra nome e stelle (Facile ★ → Medio ★★ → Difficile ★★★ → Esperto ★★★★ → Folle ★★★★★) in un riquadro sotto il titolo, in un banner a inizio livello e nella lista livelli (puntini). `difficultyOf(n)` in `src/levelgen.js`; cresce con il livello e i livelli 🔥 (ogni 5) valgono di più. Ogni stella vale +35% di punti, i livelli 🔥 +25%.
+- **Punteggio**: 10 punti a passeggero salito, 40 a veicolo partito, più a fine livello bonus tempo, «nessun errore» (+150: nessun tocco su veicoli bloccati) e «nessun bonus usato» (+150), tutto × il moltiplicatore di difficoltà. Si vedono il punteggio in corso (⭐), quello finale con il dettaglio e il record per livello.
+- **Stelle prestazione** (1–3): completato, senza errori, senza bonus.
+- **Monete** 🪙: a livello superato `10 + 6×stelle difficoltà + 5×stelle prestazione (+15 se 🔥)`; metà se il livello era già stato superato; nulla se si perde. Si parte con 100 monete.
+- **Bonus accumulabili**: i booster non si rigenerano più a ogni livello ma sono un inventario (1 di ciascuno all'inizio, +1 in regalo ogni 3 livelli superati per la prima volta). Il numero è nel badge del pulsante; a zero compare «+» e il tocco apre il **negozio** (anche toccando le monete in alto): VIP 40, Disporre 30, Mescola 30, Torretta 60.
+- Profilo (monete, punteggio, record, inventario) salvato nel browser (`localStorage`, chiave `trafficProfile`). Debug: `__game.profile`, `__game.refill(n)`.
 
 ## Suoni e tema "Rock"
 

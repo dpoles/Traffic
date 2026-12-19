@@ -11,6 +11,7 @@ import {
   designBelt,
   computeRemovalOrder,
   rearrange,
+  difficultyOf,
   WILD,
   mulberry32,
   buildOccupancy,
@@ -30,7 +31,6 @@ let GRID_SC = 1.0; // scala dei veicoli in griglia (= CELL)
 const TOTAL_SLOTS = SLOT_COUNT + 1; // indice 0 = slot VIP (sbloccabile col booster), 1..5 = slot normali
 const RUN_SPEED = 6.5; // velocità dei passeggeri che corrono verso il veicolo
 const BOARD_INTERVAL = 0.05; // intervallo minimo tra due passeggeri che salgono
-const BOOSTER_USES = 1; // usi di ogni booster per livello
 const DISPLAY_SLOTS = 8; // 6 giocabili (VIP + 5) e 2 bloccati con il "+"
 const SLOT_X = (i) => (i - (DISPLAY_SLOTS - 1) / 2) * 1.3;
 const SLOT_Z = -0.05; // il bordo alto degli slot sta sotto il bordo basso dell'anello (nessuna sovrapposizione)
@@ -560,7 +560,64 @@ const ui = {
   bTurret: document.getElementById('b-turret'),
   aim: document.getElementById('aim'),
   aimChips: document.getElementById('aim-chips'),
+  stDiff: document.getElementById('st-diff'),
+  stStars: document.getElementById('st-stars'),
+  stName: document.getElementById('st-name'),
+  stScore: document.getElementById('st-score-n'),
+  stCoins: document.getElementById('st-coins'),
+  stCoinsN: document.getElementById('st-coins-n'),
+  banner: document.getElementById('banner'),
+  lvTot: document.getElementById('lv-tot'),
+  shop: document.getElementById('shop'),
+  shopRows: document.getElementById('shop-rows'),
+  shopCoins: document.getElementById('shop-coins'),
 };
+
+// ---------------------------------------------------------------------------
+// Profilo del giocatore: monete, punteggio, record e bonus accumulati (salvati nel browser)
+// ---------------------------------------------------------------------------
+const BOOSTERS = {
+  vip: { name: 'VIP', ico: '👑', price: 40, desc: 'Sblocca lo slot extra' },
+  arrange: { name: 'Disporre', ico: '🔀', price: 30, desc: 'Riordina la griglia' },
+  shuffle: { name: 'Mescola', ico: '🎲', price: 30, desc: 'Rimescola i passeggeri' },
+  turret: { name: 'Torretta', ico: '🎯', price: 60, desc: 'Elimina un colore' },
+};
+const BOOSTER_KEYS = Object.keys(BOOSTERS);
+function loadProfile() {
+  let p = null;
+  try { p = JSON.parse(localStorage.getItem('trafficProfile')); } catch (e) { p = null; }
+  if (!p || typeof p !== 'object') p = {};
+  p.coins = Number.isFinite(p.coins) ? p.coins : 100;
+  p.score = Number.isFinite(p.score) ? p.score : 0;
+  p.best = p.best && typeof p.best === 'object' ? p.best : {}; // livello -> { score, stars }
+  p.inv = p.inv && typeof p.inv === 'object' ? p.inv : {};
+  for (const k of BOOSTER_KEYS) p.inv[k] = Number.isFinite(p.inv[k]) ? Math.max(0, p.inv[k]) : 1;
+  return p;
+}
+const profile = loadProfile();
+const saveProfile = () => { try { localStorage.setItem('trafficProfile', JSON.stringify(profile)); } catch (e) { /* storage pieno o bloccato */ } };
+const starsText = (n, max = 5) => '★'.repeat(n) + '<i>' + '★'.repeat(max - n) + '</i>';
+function paintCoins() {
+  ui.stCoinsN.textContent = profile.coins;
+}
+function paintScore() {
+  ui.stScore.textContent = G ? Math.round(G.base * G.diff.mult) : 0;
+}
+function paintDiff(d) {
+  ui.stStars.innerHTML = starsText(d.stars);
+  ui.stName.textContent = d.name + (d.hard ? ' 🔥' : '');
+  ui.stDiff.className = 'chip2 d' + d.stars;
+}
+function showBanner(n, d) {
+  document.getElementById('bn-1').textContent = 'Livello ' + n;
+  const b2 = document.getElementById('bn-2');
+  b2.innerHTML = '<span class="st">' + '★'.repeat(d.stars) + '</span> ' + d.name;
+  b2.style.background = getComputedStyle(ui.stDiff).backgroundColor;
+  document.getElementById('bn-3').textContent = d.hard ? 'Livello speciale: punti ×' + d.mult : 'Punti ×' + d.mult;
+  ui.banner.classList.remove('show');
+  void ui.banner.offsetWidth; // riavvia l'animazione
+  ui.banner.classList.add('show');
+}
 
 let G = null; // stato del livello corrente
 const tmp = new THREE.Vector3();
@@ -623,7 +680,14 @@ function startLevel(n) {
     occ: buildOccupancy(vehicles),
     slots: new Array(TOTAL_SLOTS).fill(null),
     vipActive: false,
-    boosters: { vip: BOOSTER_USES, arrange: BOOSTER_USES, shuffle: BOOSTER_USES, turret: BOOSTER_USES },
+    boosters: profile.inv, // i bonus si accumulano: restano a disposizione anche nei livelli successivi
+    diff: difficultyOf(n),
+    base: 0, // punti grezzi (prima del moltiplicatore di difficoltà)
+    mistakes: 0,
+    used: 0,
+    departed: 0,
+    boardedTot: 0,
+    total: vehicles.reduce((t, v) => t + v.cap, 0),
     avail: {},
     need: {},
     turretT: 0,
@@ -645,6 +709,10 @@ function startLevel(n) {
   ui.bTurret.classList.remove('on');
   turret.g.visible = false;
   ui.level.textContent = 'Livello ' + n;
+  paintDiff(G.diff);
+  paintScore();
+  paintCoins();
+  showBanner(n, G.diff);
   ui.overlay.classList.remove('show');
   ui.hint.classList.toggle('show', n === 1);
   paintVipSlot(false);
@@ -768,6 +836,7 @@ function tapVehicle(id) {
   if (!free || slotIndex < 0) {
     v.shake = 0.35;
     v.mesh.userData.arrow.material = arrowBadMat;
+    if (!free) G.mistakes++; // conta solo i tocchi su veicoli bloccati (non quelli a slot pieni)
     sfx.bad();
     return false;
   }
@@ -875,6 +944,9 @@ function departVehicle(v) {
   spawnSmoke(sx, SLOT_Z + 0.4, 8, 1.4);
   sfx.depart();
   G.slots[v.slot] = null;
+  G.departed++;
+  G.base += 40;
+  paintScore();
   v.state = 'leaving';
   v.anim = { kind: 'leave', pts, lens, total: lens[lens.length - 1], d: 0, speed: 1.5, smokeT: 0 };
 }
@@ -989,6 +1061,9 @@ function update(dt) {
     if (f.d >= f.total) {
       G.belt.hide(f.p);
       f.v.boarded++;
+      G.boardedTot++;
+      G.base += 10;
+      paintScore();
       sfx.board();
       f.v.pop = 0.18;
       G.flights.splice(i, 1);
@@ -1022,9 +1097,13 @@ function checkEnd(dt) {
     sfx.win();
     refreshBoosters();
     const gameRef = G;
+    const res = settleWin();
     setTimeout(() => {
       unlockLevel(G.n + 1);
-      if (G === gameRef) showOverlay('Livello completato!', 'Tutti i passeggeri sono a bordo.', 'Avanti', () => startLevel(G.n + 1));
+      if (G === gameRef) {
+        sfx.coin();
+        showOverlay('Livello completato!', winSummary(res), 'Avanti', () => startLevel(G.n + 1), [{ label: '🛒 Negozio', fn: openShop }], true);
+      }
     }, 500);
     return;
   }
@@ -1039,16 +1118,115 @@ function checkEnd(dt) {
         G.phase = 'lost';
         sfx.lose();
         refreshBoosters();
-        const extras = [];
-        if (G.boosters.shuffle > 0) extras.push({ label: '🎲 Usa Mescola', fn: () => resumeWith(useShuffle) });
-        if (G.boosters.vip > 0 && !G.vipActive) extras.push({ label: '👑 Usa VIP', fn: () => resumeWith(useVip) });
-        showOverlay('Slot pieni!', 'Sull\'anello non c\'è nessun passeggero che possa salire sui veicoli parcheggiati.', 'Riprova', () => startLevel(G.n), extras);
+        showLose();
       }
       return;
     }
   }
   G.loseTimer = 0;
 }
+
+function showLose() {
+  const extras = [];
+  if (G.boosters.shuffle > 0) extras.push({ label: '🎲 Usa Mescola (' + G.boosters.shuffle + ')', fn: () => resumeWith(useShuffle) });
+  if (G.boosters.vip > 0 && !G.vipActive) extras.push({ label: '👑 Usa VIP (' + G.boosters.vip + ')', fn: () => resumeWith(useVip) });
+  extras.push({ label: '🛒 Negozio (🪙 ' + profile.coins + ')', fn: openShop });
+  showOverlay('Slot pieni!', 'Sull\'anello non c\'è nessun passeggero che possa salire sui veicoli parcheggiati.', 'Riprova', () => startLevel(G.n), extras);
+}
+
+// ---- fine livello: punteggio, monete e premi ----
+// punti: 10 a passeggero, 40 a veicolo partito, bonus tempo, bonus "nessun errore" e "nessun bonus usato";
+// tutto moltiplicato per la difficoltà del livello
+function settleWin() {
+  const d = G.diff;
+  const par = 20 + G.total * 0.25;
+  const timeBonus = Math.max(0, Math.round((par - G.time) * 6));
+  const clean = G.mistakes === 0 ? 150 : 0;
+  const noBoost = G.used === 0 ? 150 : 0;
+  const points = Math.round((G.base + timeBonus + clean + noBoost) * d.mult);
+  const perf = 1 + (G.mistakes === 0 ? 1 : 0) + (G.used === 0 ? 1 : 0);
+  const prev = profile.best[G.n];
+  const first = !prev;
+  const record = !prev || points > prev.score;
+  let coins = 10 + d.stars * 6 + perf * 5 + (d.hard ? 15 : 0);
+  if (!first) coins = Math.ceil(coins / 2); // rigiocare un livello già superato frutta la metà
+  let gift = null;
+  if (first && G.n % 3 === 0) {
+    gift = BOOSTER_KEYS[(G.n / 3 - 1) % BOOSTER_KEYS.length];
+    profile.inv[gift]++;
+  }
+  profile.coins += coins;
+  profile.score += first ? points : Math.max(0, points - prev.score);
+  if (record) profile.best[G.n] = { score: points, stars: Math.max(perf, prev ? prev.stars : 0) };
+  else if (perf > prev.stars) prev.stars = perf;
+  saveProfile();
+  paintCoins();
+  return { d, base: G.base, timeBonus, clean, noBoost, points, perf, record, coins, first, gift, prevBest: prev ? prev.score : 0 };
+}
+function winSummary(r) {
+  const row = (a, b) => '<div>' + a + '<b>' + b + '</b></div>';
+  let h = '<div class="stars3">' + '★'.repeat(r.perf) + '<i>' + '★'.repeat(3 - r.perf) + '</i></div>';
+  h += '<div class="sum">';
+  h += row('Difficoltà', '<span style="color:#c27a00">' + '★'.repeat(r.d.stars) + '</span> ' + r.d.name + ' ×' + r.d.mult);
+  h += row('Passeggeri e veicoli', r.base);
+  h += row('Bonus tempo', '+' + r.timeBonus);
+  if (r.clean) h += row('Nessun errore', '+' + r.clean);
+  if (r.noBoost) h += row('Nessun bonus usato', '+' + r.noBoost);
+  h += '<div class="tot">' + 'Punteggio<b>' + r.points + (r.record && !r.first ? '<span class="rec">RECORD</span>' : '') + '</b></div>';
+  h += '<div class="tot">' + '🪙 Monete' + '<b>+' + r.coins + '</b></div>';
+  if (r.gift) h += '<div>🎁 Regalo<b>' + BOOSTERS[r.gift].ico + ' ' + BOOSTERS[r.gift].name + '</b></div>';
+  h += '</div>';
+  if (!r.first) h += '<div style="font-size:12px;margin:-6px 0 10px;opacity:.7">Livello già superato: monete dimezzate</div>';
+  return h;
+}
+
+// ---- negozio dei bonus ----
+let shopPrevPause = false;
+function paintShop() {
+  ui.shopCoins.textContent = '🪙 ' + profile.coins;
+  ui.shopRows.innerHTML = '';
+  for (const k of BOOSTER_KEYS) {
+    const b = BOOSTERS[k];
+    const row = document.createElement('div');
+    row.className = 'shop-row';
+    row.innerHTML = '<span class="ico">' + b.ico + '</span><span class="nm">' + b.name + '<small>' + b.desc + ' · ne hai ' + profile.inv[k] + '</small></span>';
+    const btn = document.createElement('button');
+    btn.textContent = '🪙 ' + b.price;
+    btn.disabled = profile.coins < b.price;
+    btn.onclick = () => buyBooster(k);
+    row.appendChild(btn);
+    ui.shopRows.appendChild(row);
+  }
+}
+function buyBooster(k) {
+  const price = BOOSTERS[k].price;
+  if (profile.coins < price) return false;
+  profile.coins -= price;
+  profile.inv[k]++;
+  saveProfile();
+  sfx.coin();
+  paintCoins();
+  paintShop();
+  if (G) refreshBoosters();
+  return true;
+}
+function openShop() {
+  if (ui.shop.classList.contains('show')) return;
+  shopPrevPause = paused;
+  paused = true;
+  audio.setPaused(true);
+  paintShop();
+  ui.shop.classList.add('show');
+}
+function closeShop() {
+  ui.shop.classList.remove('show');
+  paused = shopPrevPause;
+  audio.setPaused(paused);
+  if (G) refreshBoosters();
+  if (G && G.phase === 'lost') showLose(); // aggiorna i pulsanti dei bonus acquistati
+}
+document.getElementById('shop-close').addEventListener('click', closeShop);
+ui.stCoins.addEventListener('click', openShop);
 
 // ---- selezione livelli ----
 const LEVELS_SHOWN = 60;
@@ -1059,9 +1237,14 @@ function unlockLevel(n) {
 function openLevels() {
   const max = Math.max(maxUnlocked(), G ? G.n : 1);
   ui.lvGrid.innerHTML = '';
+  ui.lvTot.textContent = '⭐ ' + profile.score + ' punti · 🪙 ' + profile.coins;
   for (let n = 1; n <= Math.max(LEVELS_SHOWN, max + 5); n++) {
     const b = document.createElement('button');
-    b.textContent = String(n);
+    const d = difficultyOf(n);
+    const best = profile.best[n];
+    // sotto il numero: le stelle ottenute (se già completato) oppure la difficoltà
+    b.innerHTML = '<span>' + n + '</span><small' + (best ? ' class="perf"' : '') + '>' + (best ? '★'.repeat(best.stars) + '☆'.repeat(3 - best.stars) : '●'.repeat(d.stars) + '○'.repeat(5 - d.stars)) + '</small>';
+    b.title = 'Livello ' + n + ' · ' + d.name + (best ? ' · record ' + best.score : '');
     if (n < max) b.classList.add('done');
     if (n > 1 && n % 5 === 0) b.classList.add('hard');
     if (G && n === G.n) b.classList.add('cur');
@@ -1076,9 +1259,9 @@ function openLevels() {
 ui.levelBtn.addEventListener('click', openLevels);
 ui.lvClose.addEventListener('click', () => ui.levels.classList.remove('show'));
 
-function showOverlay(title, text, btn, action, extras = []) {
+function showOverlay(title, text, btn, action, extras = [], html = false) {
   ui.title.textContent = title;
-  ui.text.textContent = text;
+  if (html) ui.text.innerHTML = text; else ui.text.textContent = text;
   ui.btn.textContent = btn;
   ui.btn.onclick = action;
   ui.extra.innerHTML = '';
@@ -1107,9 +1290,12 @@ function resumeWith(fn) {
 // ---------------------------------------------------------------------------
 function refreshBoosters() {
   const set = (btn, n, disabled) => {
-    btn.querySelector('.count').textContent = n;
-    btn.disabled = disabled || n <= 0 || G.phase !== 'play';
+    // a quota zero il pulsante mostra "+" e apre il negozio; il tocco è bloccato solo quando il bonus non ha senso
+    btn.querySelector('.count').textContent = n > 0 ? n : '+';
+    btn.classList.toggle('empty', n <= 0);
+    btn.disabled = disabled || G.phase !== 'play';
   };
+  saveProfile();
   set(ui.bVip, G.boosters.vip, G.vipActive);
   set(ui.bArrange, G.boosters.arrange, false);
   set(ui.bShuffle, G.boosters.shuffle, false);
@@ -1121,6 +1307,7 @@ function refreshBoosters() {
 function useVip() {
   if (G.boosters.vip <= 0 || G.vipActive) return false;
   G.boosters.vip--;
+  G.used++;
   G.vipActive = true;
   sfx.vip();
   paintVipSlot(true);
@@ -1155,6 +1342,7 @@ function useShuffle() {
   sfx.shuffle();
   G.plan = order.map((v) => v.id);
   G.boosters.shuffle--;
+  G.used++;
   refreshBoosters();
   return true;
 }
@@ -1194,6 +1382,7 @@ function useArrange() {
   G.arrangeT = 0.95;
   sfx.arrange();
   G.boosters.arrange--;
+  G.used++;
   refreshBoosters();
   return true;
 }
@@ -1322,6 +1511,7 @@ function useTurret(color) {
   shrinkCaps(G.vehicles.filter((v) => live(v) && v.wild), left);
   G.avail[color] = Math.max(0, (G.avail[color] || 0) - K);
   G.boosters.turret--;
+  G.used++;
   const gap = Math.min(0.12, 1.6 / K);
   G.turretFx = { t: 0, list, i: 0, gap, color, hex: COLORS[color].hex, last: 0.35 + (K - 1) * gap };
   G.turretT = G.turretFx.last + 1.2;
@@ -1364,13 +1554,18 @@ function updateTurret(dt) {
   }
 }
 
-ui.bVip.addEventListener('click', () => G.phase === 'play' && useVip());
-ui.bShuffle.addEventListener('click', () => G.phase === 'play' && useShuffle());
-ui.bArrange.addEventListener('click', () => G.phase === 'play' && useArrange());
-ui.bTurret.addEventListener('click', () => {
+// a quota zero il tocco sul pulsante apre il negozio
+const withStock = (key, fn) => () => {
   if (G.phase !== 'play') return;
+  if (G.boosters[key] <= 0) { openShop(); return; }
+  fn();
+};
+ui.bVip.addEventListener('click', withStock('vip', useVip));
+ui.bShuffle.addEventListener('click', withStock('shuffle', useShuffle));
+ui.bArrange.addEventListener('click', withStock('arrange', useArrange));
+ui.bTurret.addEventListener('click', withStock('turret', () => {
   if (G.aiming) hideAim(); else showAim();
-});
+}));
 
 ui.restart.addEventListener('click', () => { paused = false; ui.pause.classList.remove('on'); G && startLevel(G.n); });
 ui.pause.addEventListener('click', () => { paused = !paused; ui.pause.classList.toggle('on', paused); audio.setPaused(paused); });
@@ -1501,6 +1696,10 @@ window.__game = {
   pathClear: (id, occ) => isPathClear(G.vehicles[id], occ, G.level.cols, G.level.rows),
   audio,
   applyTheme: (n) => { applyTheme(n); G && startLevel(G.n); },
+  profile,
+  get inv() { return profile.inv; },
+  refill: (n = 5) => { for (const k of BOOSTER_KEYS) profile.inv[k] = n; G && refreshBoosters(); },
+  buy: buyBooster,
   boost: (name, arg) => ({ vip: useVip, shuffle: useShuffle, arrange: useArrange, turret: useTurret })[name](arg),
   step: (dt, n = 1) => { for (let i = 0; i < n; i++) update(dt); },
 };

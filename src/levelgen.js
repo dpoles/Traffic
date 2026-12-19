@@ -77,6 +77,20 @@ export function levelConfig(n) {
   };
 }
 
+// difficoltà "percepita" del livello: cresce con il numero del livello, i livelli ogni 5 pesano di più
+export const DIFF_NAMES = ['Facile', 'Medio', 'Difficile', 'Esperto', 'Folle'];
+export function difficultyOf(n) {
+  const hard = n > 1 && n % 5 === 0;
+  const v = n - 1 + (hard ? 3 : 0);
+  const stars = Math.min(5, 1 + Math.floor(v / 9));
+  return {
+    stars,
+    name: DIFF_NAMES[stars - 1],
+    hard,
+    mult: Math.round((1 + 0.35 * (stars - 1) + (hard ? 0.25 : 0)) * 100) / 100,
+  };
+}
+
 export function vehicleCells(v) {
   const cells = [];
   for (let i = 0; i < v.len; i++) cells.push([v.x + (v.horiz ? i : 0), v.y + (v.horiz ? 0 : i)]);
