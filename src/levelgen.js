@@ -11,11 +11,20 @@ export const COLORS = [
   { name: 'marrone', hex: 0x8d5a2e },
 ];
 
-// len = celle occupate sulla griglia, cap = passeggeri che può portare
+// len = celle occupate sulla griglia. La capienza (cap) varia da veicolo a veicolo
+// e cresce col livello (vedi capacityFor).
 export const VEHICLE_TYPES = {
-  car: { len: 2, cap: 4 },
-  bus: { len: 3, cap: 6 },
+  car: { len: 2 },
+  bus: { len: 3 },
 };
+
+// Capienza: a pieno regime le auto portano 12-16 passeggeri e i bus 26-34 (nel gioco originale
+// i contatori arrivano a quasi 40); nei primi livelli molti meno.
+export function capacityFor(type, capMul, rnd) {
+  return type === 'bus'
+    ? 2 * Math.round(8 * capMul) + 4 * Math.floor(rnd() * 3)
+    : 2 * Math.round(4 * capMul) + 2 * Math.floor(rnd() * 3);
+}
 
 export const SLOT_COUNT = 5;
 
@@ -33,13 +42,14 @@ export function mulberry32(seed) {
 export function levelConfig(n) {
   const k = n - 1;
   return {
-    cols: Math.min(7, 5 + Math.floor(k / 3)),
-    rows: Math.min(9, 6 + Math.floor(k / 2)),
-    vehicles: Math.min(24, 6 + k * 2),
+    cols: Math.min(9, 5 + Math.floor(k / 2)),
+    rows: Math.min(11, 6 + Math.floor(k / 2)),
+    vehicles: Math.min(34, 8 + k * 2),
     colors: Math.min(COLORS.length, 3 + Math.floor(k / 2)),
     busRatio: Math.min(0.45, 0.25 + k * 0.03),
+    capMul: Math.min(1.6, 0.8 + k * 0.07),
     // quota dei passeggeri che all'inizio sta sull'anello: più è bassa, più i colori giusti sono lontani
-    ringShare: Math.max(0.2, 0.5 - 0.03 * k),
+    ringShare: Math.max(0.3, 0.55 - 0.025 * k),
     // quanti slot servono al minimo per la soluzione "di progetto":
     // più è basso, più il livello è permissivo
     designSlots: Math.min(SLOT_COUNT - 1, 3 + Math.floor(k / 4)),
@@ -205,7 +215,8 @@ function tryGenerate(n, seed) {
 
   for (let attempt = 0; attempt < 4000 && placed.length < cfg.vehicles; attempt++) {
     const type = rnd() < cfg.busRatio ? 'bus' : 'car';
-    const { len, cap } = VEHICLE_TYPES[type];
+    const { len } = VEHICLE_TYPES[type];
+    const cap = capacityFor(type, cfg.capMul, rnd);
     const horiz = rnd() < 0.5;
     const dir = rnd() < 0.5 ? 1 : -1;
     const w = horiz ? len : 1;

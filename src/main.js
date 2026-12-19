@@ -21,7 +21,8 @@ import {
 // ---------------------------------------------------------------------------
 const CELL = 1;
 const TOTAL_SLOTS = SLOT_COUNT + 1; // indice 0 = slot VIP (sbloccabile col booster), 1..5 = slot normali
-const RUN_SPEED = 8.5; // velocità dei passeggeri che corrono verso il veicolo
+const RUN_SPEED = 10; // velocità dei passeggeri che corrono verso il veicolo
+const BOARD_INTERVAL = 0.025; // intervallo minimo tra due passeggeri che salgono
 const BOOSTER_USES = 1; // usi di ogni booster per livello
 const SLOT_X = (i) => (i - (TOTAL_SLOTS - 1) / 2) * 1.55;
 const SLOT_Z = -0.7;
@@ -70,11 +71,9 @@ const wheelMat = std(0x2b2d3a, { roughness: 0.8 });
 const lightMat = new THREE.MeshStandardMaterial({ color: 0xfff3b0, emissive: 0xffe680, emissiveIntensity: 0.6 });
 const arrowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 const arrowBadMat = new THREE.MeshBasicMaterial({ color: 0xff3b3b });
-const seatEmptyMat = new THREE.MeshStandardMaterial({ color: 0x3a3d52, roughness: 0.7 });
 
 const wheelGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.12, 14).rotateX(Math.PI / 2);
 const lightGeo = new THREE.BoxGeometry(0.06, 0.07, 0.16);
-const seatGeo = new THREE.SphereGeometry(0.1, 12, 10);
 
 const arrowShape = new THREE.Shape();
 [
@@ -83,10 +82,36 @@ const arrowShape = new THREE.Shape();
 const arrowGeo = new THREE.ShapeGeometry(arrowShape).rotateX(-Math.PI / 2);
 
 // Passeggero: "fagiolino" con testa
+const PALETTE = COLORS.map((c) => new THREE.Color(c.hex));
+// Omino "gelatina" come nel gioco originale: grossa testa tonda e lucida, corpo piccolo
+// e piedini che sporgono. Dall'alto si vede soprattutto la testa. I colori per vertice
+// scuriscono il basso di ogni parte, così tra una testa e l'altra si crea un po' di ombra.
 const personGeo = (() => {
-  const body = new THREE.CapsuleGeometry(0.13, 0.16, 4, 10).translate(0, 0.21, 0);
-  const head = new THREE.SphereGeometry(0.12, 12, 10).translate(0, 0.52, 0);
-  return mergeGeometries([body.toNonIndexed(), head.toNonIndexed()]);
+  const parts = [];
+  const add = (geo, x, y, z, sx, sy, sz, shade) => {
+    geo = geo.toNonIndexed();
+    geo.scale(sx, sy, sz);
+    geo.translate(x, y, z);
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox;
+    const pos = geo.getAttribute('position');
+    const col = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const t = (pos.getY(i) - bb.min.y) / Math.max(bb.max.y - bb.min.y, 1e-6);
+      const k = shade[0] + (shade[1] - shade[0]) * t;
+      col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = k;
+    }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    parts.push(geo);
+  };
+  const sphere = (r) => new THREE.SphereGeometry(r, 18, 14);
+  add(sphere(0.15), 0, 0.4, 0, 1, 0.96, 1, [0.78, 1.0]); // testa
+  add(sphere(0.12), 0, 0.2, 0.03, 1.05, 1.1, 0.9, [0.6, 0.82]); // corpo
+  add(sphere(0.055), -0.065, 0.06, 0.06, 1, 1, 1.1, [0.5, 0.68]); // piedi
+  add(sphere(0.055), 0.065, 0.06, 0.06, 1, 1, 1.1, [0.5, 0.68]);
+  add(sphere(0.05), -0.14, 0.22, 0.03, 1, 1.2, 1, [0.62, 0.85]); // braccia
+  add(sphere(0.05), 0.14, 0.22, 0.03, 1, 1.2, 1, [0.62, 0.85]);
+  return mergeGeometries(parts);
 })();
 
 // ---------------------------------------------------------------------------
@@ -182,26 +207,13 @@ function makeVehicleMesh(v) {
   arrow.userData.vehicleId = v.id;
   g.add(arrow);
 
-  // posti (visibili solo quando parcheggiato)
-  const seats = new THREE.Group();
-  const gap = isBus ? 0.36 : 0.3;
-  const seatMeshes = [];
-  for (let i = 0; i < v.cap; i++) {
-    const s = new THREE.Mesh(seatGeo, seatEmptyMat);
-    s.position.set((i - (v.cap - 1) / 2) * gap, topY + 0.1, 0);
-    seats.add(s);
-    seatMeshes.push(s);
-  }
-  seats.visible = false;
-  g.add(seats);
-
   // contatore dei passeggeri ancora da caricare (come nel gioco originale)
   const badge = makeBadge(MAT_HEX(v.color));
   badge.sprite.position.set(-(L / 2 + 0.62), 0.3, 0);
   badge.sprite.visible = false;
   g.add(badge.sprite);
 
-  g.userData = { arrow, seats, seatMeshes, topY, L, badge };
+  g.userData = { arrow, topY, L, badge };
   return g;
 }
 
@@ -327,7 +339,6 @@ function clearLevel() {
   if (!G) return;
   G.vehicles.forEach((v) => v.mesh && scene.remove(v.mesh));
   G.belt.dispose();
-  G.flights.forEach((f) => scene.remove(f.p.mesh));
 }
 
 function startLevel(n) {
@@ -351,7 +362,7 @@ function startLevel(n) {
     return v;
   });
 
-  const belt = new Belt(scene, mats, personGeo, GATE.z);
+  const belt = new Belt(scene, personGeo, PALETTE, GATE.z);
   belt.build(lvl.belt, lvl.ringShare);
 
   G = {
@@ -367,6 +378,7 @@ function startLevel(n) {
     belt,
     flights: [],
     phase: 'play',
+    nextBoard: 0,
     seqCounter: 0,
     loseTimer: 0,
     pops: [],
@@ -428,6 +440,7 @@ function buildDrivePath(v, slotIndex) {
 }
 
 function startDrive(v, slotIndex) {
+  spawnDust(v.base.x, v.base.z, 6);
   const pts = buildDrivePath(v, slotIndex);
   const lens = [0];
   for (let i = 1; i < pts.length; i++) lens.push(lens[i - 1] + pts[i].distanceTo(pts[i - 1]));
@@ -508,37 +521,65 @@ function tapVehicle(id) {
 // un passeggero in transito davanti al cancello sale sul veicolo parcheggiato da più tempo
 // (e con posti liberi) del suo stesso colore
 function tryBoard(p) {
+  // la fila indiana ha un ritmo: al massimo un passeggero ogni BOARD_INTERVAL secondi
+  if (G.time < G.nextBoard) return false;
   let target = null;
   for (const v of G.slots) {
     if (v && v.color === p.color && v.reserved < v.cap && (!target || v.seq < target.seq)) target = v;
   }
   if (!target || target.state !== 'parked') return false;
+  G.nextBoard = G.time + BOARD_INTERVAL;
   target.reserved++;
   p.where = 'flight';
-  const seat = target.reserved - 1;
   target.mesh.userData.badge.set(target.cap - target.reserved);
-  // percorso: dalla posizione sull'anello al cancello, poi dritti fino al veicolo e un salto a bordo
-  const start = p.mesh.position.clone();
+  // percorso: dalla posizione sull'anello al cancello, poi dritti fino al veicolo e un salto sul tetto
+  const start = p.pos.clone();
   start.y = 0;
   const front = new THREE.Vector3(SLOT_X(target.slot), 0, SLOT_Z - SLOT_LEN / 2 - 0.1);
   target.mesh.updateMatrixWorld(true);
-  const seatPos = seatWorld(target, seat, new THREE.Vector3());
-  const pts = [start, new THREE.Vector3(0, 0, GATE.z + 0.35), front, seatPos];
+  const roof = target.mesh.localToWorld(new THREE.Vector3(0, target.mesh.userData.topY, 0));
+  const pts = [start, new THREE.Vector3(0, 0, GATE.z + 0.35), front, roof];
   const lens = [0];
   for (let i = 1; i < pts.length; i++) lens.push(lens[i - 1] + pts[i].distanceTo(pts[i - 1]));
-  G.flights.push({ p, v: target, seat, pts, lens, total: lens[lens.length - 1], d: 0 });
+  G.flights.push({ p, v: target, pts, lens, total: lens[lens.length - 1], d: 0 });
   return true;
 }
 
-function seatWorld(v, index, out) {
-  const s = v.mesh.userData.seatMeshes[index];
-  return s.getWorldPosition(out);
+// polvere bianca quando i veicoli partono e arrivano
+const puffGeo = new THREE.SphereGeometry(0.2, 8, 6);
+const puffs = [];
+function spawnDust(x, z, n = 6, power = 1) {
+  for (let i = 0; i < n && puffs.length < 90; i++) {
+    const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }));
+    const a = Math.random() * Math.PI * 2, r = Math.random() * 0.35;
+    m.position.set(x + Math.cos(a) * r, 0.15, z + Math.sin(a) * r);
+    scene.add(m);
+    puffs.push({ m, vx: Math.cos(a) * 0.9 * power, vz: Math.sin(a) * 0.9 * power, t: 0, life: 0.5 + Math.random() * 0.35 });
+  }
+}
+function updatePuffs(dt) {
+  for (let i = puffs.length - 1; i >= 0; i--) {
+    const q = puffs[i];
+    q.t += dt;
+    const u = q.t / q.life;
+    if (u >= 1) {
+      scene.remove(q.m);
+      q.m.material.dispose();
+      puffs.splice(i, 1);
+      continue;
+    }
+    q.m.position.x += q.vx * dt;
+    q.m.position.z += q.vz * dt;
+    q.m.position.y += dt * 0.5;
+    q.m.scale.setScalar(1 + u * 2.2);
+    q.m.material.opacity = 0.85 * (1 - u);
+  }
 }
 
 function departVehicle(v) {
+  spawnDust(v.mesh.position.x, v.mesh.position.z + 0.8, 7, 1.2);
   G.slots[v.slot] = null;
   v.state = 'leaving';
-  v.mesh.userData.seats.visible = true;
   v.anim = { kind: 'leave', t: 0 };
 }
 
@@ -567,10 +608,10 @@ function update(dt) {
         v.heading = Math.PI / 2; // frontale verso il nastro (−z)
         m.rotation.y = v.heading;
         m.userData.arrow.visible = false;
-        m.userData.seats.visible = true;
         m.userData.badge.sprite.visible = true;
         m.userData.badge.set(v.cap - v.reserved);
         popVehicle(v);
+        spawnDust(SLOT_X(v.slot), SLOT_Z + 1.2, 5, 0.8);
         v.anim = null;
       }
     } else if (v.state === 'leaving') {
@@ -619,7 +660,7 @@ function update(dt) {
     }
   }
 
-  // passeggeri in marcia verso il veicolo (in fila indiana) e salto a bordo
+  // passeggeri in marcia verso il veicolo (in fila indiana) e salto sul tetto
   for (let i = G.flights.length - 1; i >= 0; i--) {
     const f = G.flights[i];
     f.d += RUN_SPEED * dt;
@@ -627,24 +668,23 @@ function update(dt) {
     let seg = 1;
     while (seg < f.lens.length - 1 && f.lens[seg] < d) seg++;
     const u = (d - f.lens[seg - 1]) / Math.max(f.lens[seg] - f.lens[seg - 1], 1e-6);
-    f.p.mesh.position.lerpVectors(f.pts[seg - 1], f.pts[seg], u);
+    f.p.pos.lerpVectors(f.pts[seg - 1], f.pts[seg], u);
     if (seg === f.pts.length - 1) {
-      // ultimo tratto: salto sul veicolo
-      f.p.mesh.position.y += Math.sin(Math.PI * u) * 0.8;
-      f.p.mesh.scale.setScalar(1 - 0.55 * u);
+      f.p.pos.y += Math.sin(Math.PI * u) * 0.8;
+      f.p.scale = 1 - 0.55 * u;
     } else {
-      f.p.mesh.position.y = Math.abs(Math.sin(f.d * 9)) * 0.07;
+      f.p.pos.y = Math.abs(Math.sin(f.d * 9)) * 0.07;
     }
     if (f.d >= f.total) {
-      scene.remove(f.p.mesh);
+      G.belt.hide(f.p);
       f.v.boarded++;
-      f.v.mesh.userData.seatMeshes[f.seat].material = mats[f.v.color];
       f.v.pop = 0.18;
       G.flights.splice(i, 1);
       if (f.v.boarded === f.v.cap) departVehicle(f.v);
     }
   }
 
+  updatePuffs(dt);
   if (G.arrangeT > 0) G.arrangeT -= dt;
   const vm = slotMeshes[0];
   if (vm.pop > 0) {
@@ -826,7 +866,8 @@ function fitCamera() {
   let beltMinZ = GATE.z - 3, beltHalfW = 2;
   if (G) {
     const e = G.belt.extents();
-    beltMinZ = e.minZ - 0.9;
+    // i rami escono dallo schermo (come nel gioco originale): si inquadra solo la parte vicina all'anello
+    beltMinZ = Math.max(e.minZ, e.ringTopZ - 3.4) - 0.4;
     beltHalfW = e.halfW + 0.9;
   }
   const halfW = Math.max(cols / 2 + 1.3, 4.6, beltHalfW);

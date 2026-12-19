@@ -3,27 +3,43 @@ import * as THREE from 'three';
 // ---------------------------------------------------------------------------
 // Nastro dei passeggeri: un anello che gira di continuo, alimentato da due rami.
 //
-//  - L'anello ruota a velocità costante. I passeggeri sono in "righe" (1-3 colonne).
+//  - L'anello ruota a velocità costante. I passeggeri sono in "righe" di 2-6 colonne.
 //  - In basso c'è il cancello: i passeggeri che ci passano davanti salgono sul
 //    veicolo parcheggiato del loro colore (se c'è), gli altri fanno un altro giro.
 //  - Quando qualcuno sale resta un vuoto che gira con l'anello. Il primo ramo
 //    (sinistro, poi destro) che il vuoto incontra lo riempie col suo prossimo passeggero.
+//  - I passeggeri sono disegnati con un'unica InstancedMesh (centinaia di persone, una sola draw call).
 // ---------------------------------------------------------------------------
 
-const ROW_GAP = 0.36; // distanza minima tra le righe lungo l'anello
-const COL_GAP = 0.3; // distanza tra le colonne
-const FEED_GAP = 0.36; // distanza tra le righe nei rami
+const ROW_GAP = 0.25; // distanza minima tra le righe lungo l'anello
+const COL_GAP = 0.25; // distanza tra le colonne
+const FEED_GAP = 0.25; // distanza tra le righe nei rami
+const FEED_ROWS_MAX = 26; // righe massime per ramo
+const MAX_P = 20; // perimetro massimo dell'anello
+const MAX_ROW_GAP = 0.3; // oltre questa spaziatura l'anello sembrerebbe troppo rado
+export const PERSON_SCALE = 0.9;
 export const RING_SPEED = 3.0; // unità al secondo
-const GATE_WINDOW = 0.75; // tratto prima del cancello in cui si può salire
-const A_RATIO = 1.7; // rapporto tra semiassi dell'ellisse
+const GATE_WINDOW = 1.0; // tratto prima del cancello in cui si può salire
+const A_RATIO = 1.5; // rapporto tra semiassi dell'ellisse
+const DENT = 0.9; // quanto il lato superiore dell'anello si incava (forma a cuore)
+const DENT_WIDTH = 0.7;
+const EAR = 0.85; // distanza angolare (rad) dal centro in alto a cui entrano i rami
 
+const laneWidth = (cols) => cols * COL_GAP + 0.35;
+const minPerimeter = (cols) => 5.5 + 2.2 * cols;
+
+// Dimensiona anello e rami in base al numero di passeggeri.
 // share = quota di passeggeri che sta sull'anello all'inizio (il resto aspetta nei rami)
 export function planRing(total, share = 0.4) {
-  const ringTarget = total <= 12 ? total : Math.max(Math.round(total * share), 12);
-  const cols = ringTarget < 18 ? 1 : ringTarget <= 70 ? 2 : 3;
-  const rows = Math.max(4, Math.ceil(ringTarget / cols));
-  const minP = { 1: 10, 2: 13, 3: 17 }[cols];
-  const P = Math.min(Math.max(rows * ROW_GAP, minP), 20.5);
+  const ringTarget = total <= 16 ? total : Math.max(Math.round(total * share), 14);
+  // meno colonne possibili, purché anello + due rami contengano tutti
+  let cols = 6;
+  for (let c = Math.min(6, 2 + Math.floor(total / 160)); c <= 6; c++) {
+    const ringCap = Math.floor(MAX_P / ROW_GAP) * c;
+    if (ringCap * 0.6 + 2 * FEED_ROWS_MAX * c >= total) { cols = c; break; }
+  }
+  const rows = Math.max(4, Math.ceil(ringTarget / cols), Math.ceil(minPerimeter(cols) / MAX_ROW_GAP));
+  const P = Math.min(Math.max(rows * ROW_GAP, minPerimeter(cols)), MAX_P);
   const N = Math.min(rows, Math.floor(P / ROW_GAP));
   return { cols, N, P };
 }
@@ -55,15 +71,18 @@ function ribbonGeometry(pts, width) {
 }
 
 export class Belt {
-  constructor(scene, mats, personGeo, gateZ) {
+  // palette: array di THREE.Color, uno per colore di gioco
+  constructor(scene, personGeo, palette, gateZ) {
     this.scene = scene;
-    this.mats = mats;
     this.personGeo = personGeo;
+    this.palette = palette;
     this.gateZ = gateZ;
     this.objects = [];
+    this.people = [];
     this.rows = [];
     this.feeders = [];
     this.theta = 0;
+    this.inst = null;
     this._tmpA = new THREE.Vector3();
     this._tmpB = new THREE.Vector3();
   }
@@ -75,51 +94,62 @@ export class Belt {
     const { cols, N, P } = planRing(T, share);
     this.cols = cols;
     this.N = N;
+    this.laneW = laneWidth(cols);
 
-    // ellisse con perimetro P, partenza in basso (cancello) e senso di marcia verso sinistra
-    const sample = (b, steps) => {
+    // curva a "cuore": ellisse con il lato superiore incavato, perimetro P,
+    // partenza in basso (cancello) e senso di marcia verso sinistra
+    const STEPS = 720;
+    const sample = (b) => {
       const a = A_RATIO * b;
       const pts = [];
       const lens = [0];
-      for (let i = 0; i <= steps; i++) {
-        const phi = (i / steps) * Math.PI * 2;
-        pts.push(new THREE.Vector3(-a * Math.sin(phi), 0, b * Math.cos(phi)));
+      for (let i = 0; i <= STEPS; i++) {
+        const phi = (i / STEPS) * Math.PI * 2;
+        const dent = DENT * b * Math.exp(-(((phi - Math.PI) / DENT_WIDTH) ** 2));
+        pts.push(new THREE.Vector3(-a * Math.sin(phi), 0, b * Math.cos(phi) + dent));
         if (i) lens.push(lens[i - 1] + pts[i].distanceTo(pts[i - 1]));
       }
       return { pts, lens, a };
     };
-    const unit = sample(1, 720);
+    const unit = sample(1);
     const b = P / unit.lens[unit.lens.length - 1];
-    const ell = sample(b, 720);
+    const ell = sample(b);
     const cz = this.gateZ - b;
     ell.pts.forEach((p) => (p.z += cz));
-    this.ring = { pts: ell.pts, lens: ell.lens, P: ell.lens[ell.lens.length - 1], a: ell.a, b, cz };
-    this.P = this.ring.P;
+    this.ring = { pts: ell.pts, lens: ell.lens, a: ell.a, b, cz };
+    this.P = ell.lens[ell.lens.length - 1];
     this.delta = this.P / N;
-    this.sA = 0.36 * this.P;
-    this.sB = 0.64 * this.P;
+    const sAt = (phi) => ell.lens[Math.round((phi / (Math.PI * 2)) * STEPS)];
+    this.sA = sAt(Math.PI - EAR);
+    this.sB = sAt(Math.PI + EAR);
     this.theta = 0;
 
-    // passeggeri: i primi riempiono l'anello (nell'ordine in cui arriveranno al cancello),
-    // poi il ramo sinistro e infine il destro
-    const people = colors.map((color) => {
-      const mesh = new THREE.Mesh(this.personGeo, this.mats[color]);
-      mesh.castShadow = true;
-      this.scene.add(mesh);
-      this.objects.push(mesh);
-      return { color, mesh, where: 'ring', pulse: undefined };
+    // passeggeri (un'istanza ciascuno)
+    this.inst = new THREE.InstancedMesh(this.personGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.32, vertexColors: true }), T);
+    this.inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.inst.castShadow = true;
+    this.inst.frustumCulled = false;
+    this.scene.add(this.inst);
+    this.objects.push(this.inst);
+    this.people = colors.map((color, id) => {
+      this.inst.setColorAt(id, this.palette[color]);
+      return { id, color, pos: new THREE.Vector3(), scale: 1, hidden: false, where: 'ring', pulse: undefined };
     });
+    this.inst.instanceColor.needsUpdate = true;
+
+    // i primi riempiono l'anello (nell'ordine in cui arriveranno al cancello),
+    // poi il ramo sinistro e infine il destro
     this.rows = Array.from({ length: N }, () => new Array(cols).fill(null));
     const ringCount = Math.min(T, N * cols);
     let idx = 0;
     for (let k = N - 1; k >= 0 && idx < ringCount; k--) {
       for (let c = 0; c < cols && idx < ringCount; c++) {
-        const p = people[idx++];
+        const p = this.people[idx++];
         p.where = 'ring'; p.ringRow = k; p.ringCol = c;
         this.rows[k][c] = p;
       }
     }
-    const rest = people.slice(ringCount);
+    const rest = this.people.slice(ringCount);
     const nA = Math.ceil(rest.length / 2);
     this.feeders = [
       this._makeFeeder('L', this.sA, rest.slice(0, nA)),
@@ -127,14 +157,11 @@ export class Belt {
     ];
     this._drawTracks();
     this.update(0, { play: false });
-    // i passeggeri dei rami partono già in posizione
-    for (const f of this.feeders) for (const p of f.list) p.sf = this._feederTarget(f, p);
-    this.update(0, { play: false });
   }
 
   _makeFeeder(name, sJ, list) {
     const J = this._ringAt(sJ, new THREE.Vector3());
-    const dir = new THREE.Vector3(Math.sign(J.x) * 0.22, 0, -1).normalize();
+    const dir = new THREE.Vector3(Math.sign(J.x) * 0.38, 0, -1).normalize();
     const perp = new THREE.Vector3(-dir.z, 0, dir.x);
     const rowsF = Math.ceil(list.length / this.cols);
     const length = rowsF * FEED_GAP + 1.0;
@@ -143,17 +170,17 @@ export class Belt {
       p.feeder = name;
       p.origRow = Math.floor(i / this.cols);
       p.col = i % this.cols;
-      p.sf = 0.45 + p.origRow * FEED_GAP;
+      p.sf = 0.5 + p.origRow * FEED_GAP;
     });
     return { name, sJ, J, dir, perp, length, list };
   }
 
   _feederTarget(f, p) {
-    return 0.45 + (p.origRow - f.list[0].origRow) * FEED_GAP;
+    return 0.5 + (p.origRow - f.list[0].origRow) * FEED_GAP;
   }
 
   _drawTracks() {
-    const w = (this.cols - 1) * COL_GAP + 0.62;
+    const w = this.laneW;
     const add = (pts, width, color, y) => {
       const m = new THREE.Mesh(ribbonGeometry(pts, width), mkMat(color));
       m.position.y = y;
@@ -163,18 +190,13 @@ export class Belt {
     };
     const ringPts = this.ring.pts.filter((_, i) => i % 3 === 0);
     ringPts.push(this.ring.pts[0].clone());
-    add(ringPts, w + 0.18, 0xffffff, 0.01);
-    for (const f of this.feeders) {
-      const end = f.J.clone().addScaledVector(f.dir, f.length);
-      add([f.J.clone().addScaledVector(f.dir, -0.2), end], w + 0.18, 0xffffff, 0.012);
-    }
+    const feedPts = (f) => [f.J.clone().addScaledVector(f.dir, -0.4), f.J.clone().addScaledVector(f.dir, f.length)];
+    add(ringPts, w + 0.2, 0xffffff, 0.01);
+    for (const f of this.feeders) add(feedPts(f), w + 0.2, 0xffffff, 0.012);
     add(ringPts, w, 0xaeb2cc, 0.02);
-    for (const f of this.feeders) {
-      const end = f.J.clone().addScaledVector(f.dir, f.length);
-      add([f.J.clone().addScaledVector(f.dir, -0.2), end], w, 0xaeb2cc, 0.022);
-    }
+    for (const f of this.feeders) add(feedPts(f), w, 0xaeb2cc, 0.022);
     // linea del cancello
-    const gate = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.35, 0.14).rotateX(-Math.PI / 2), mkMat(0xffc933));
+    const gate = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.3, 0.14).rotateX(-Math.PI / 2), mkMat(0xffc933));
     gate.position.set(0, 0.03, this.gateZ);
     this.scene.add(gate);
     this.objects.push(gate);
@@ -184,15 +206,18 @@ export class Belt {
     for (const o of this.objects) {
       this.scene.remove(o);
       if (o.geometry && o.geometry !== this.personGeo) o.geometry.dispose();
+      if (o.isInstancedMesh) o.dispose();
     }
     this.objects = [];
+    this.people = [];
     this.rows = [];
     this.feeders = [];
+    this.inst = null;
   }
 
   // ---- geometria -----------------------------------------------------------
   _ringAt(s, out) {
-    const { pts, lens } = this.ring || { pts: null };
+    const { pts, lens } = this.ring;
     const P = lens[lens.length - 1];
     s = ((s % P) + P) % P;
     let lo = 0, hi = lens.length - 1;
@@ -238,6 +263,7 @@ export class Belt {
       }
     }
     this._place(dt);
+    this.commit();
   }
 
   _inject(k, f) {
@@ -247,7 +273,7 @@ export class Belt {
       p.where = 'ring';
       p.ringRow = k;
       p.ringCol = c;
-      p.tween = { t: 0, from: p.mesh.position.clone() };
+      p.tween = { t: 0, from: p.pos.clone() };
       this.rows[k][c] = p;
     }
   }
@@ -258,7 +284,9 @@ export class Belt {
     // anello
     for (let k = 0; k < this.N; k++) {
       const row = this.rows[k];
-      if (!row.some(Boolean)) continue;
+      let any = false;
+      for (let c = 0; c < this.cols; c++) if (row[c]) { any = true; break; }
+      if (!any) continue;
       const s = this.rowS(k);
       this._ringAt(s, a);
       this._ringAt(s + 0.05, b);
@@ -273,10 +301,10 @@ export class Belt {
         if (p.tween) {
           p.tween.t += dt / 0.3;
           const e = ease(Math.min(1, p.tween.t));
-          p.mesh.position.set(p.tween.from.x + (x - p.tween.from.x) * e, Math.sin(Math.PI * e) * 0.25, p.tween.from.z + (z - p.tween.from.z) * e);
+          p.pos.set(p.tween.from.x + (x - p.tween.from.x) * e, Math.sin(Math.PI * e) * 0.25, p.tween.from.z + (z - p.tween.from.z) * e);
           if (p.tween.t >= 1) p.tween = null;
         } else {
-          p.mesh.position.set(x, 0, z);
+          p.pos.set(x, 0, z);
         }
         this._pulse(p, dt);
       }
@@ -287,7 +315,7 @@ export class Belt {
       for (const p of f.list) {
         p.sf += (this._feederTarget(f, p) - p.sf) * k;
         const off = (p.col - (this.cols - 1) / 2) * COL_GAP;
-        p.mesh.position.set(
+        p.pos.set(
           f.J.x + f.dir.x * p.sf + f.perp.x * off,
           0,
           f.J.z + f.dir.z * p.sf + f.perp.z * off
@@ -303,13 +331,37 @@ export class Belt {
     const u = p.pulse - p.pulseDelay;
     if (u >= 0 && u < 0.4) {
       const s = Math.sin((u / 0.4) * Math.PI);
-      p.mesh.scale.setScalar(1 + s * 0.55);
-      p.mesh.position.y += s * 0.35;
-      if (!p.recolored) { p.recolored = true; p.mesh.material = this.mats[p.color]; }
+      p.scale = 1 + s * 0.55;
+      p.pos.y += s * 0.35;
+      if (!p.recolored) {
+        p.recolored = true;
+        this.inst.setColorAt(p.id, this.palette[p.color]);
+        this.inst.instanceColor.needsUpdate = true;
+      }
     } else if (u >= 0.4) {
-      p.mesh.scale.setScalar(1);
+      p.scale = 1;
       p.pulse = undefined;
     }
+  }
+
+  // scrive le matrici delle istanze (posizione + scala di ogni passeggero)
+  commit() {
+    const arr = this.inst.instanceMatrix.array;
+    for (let i = 0; i < this.people.length; i++) {
+      const p = this.people[i];
+      const s = p.hidden ? 0 : p.scale * PERSON_SCALE;
+      const o = i * 16;
+      arr[o] = s; arr[o + 1] = 0; arr[o + 2] = 0; arr[o + 3] = 0;
+      arr[o + 4] = 0; arr[o + 5] = s; arr[o + 6] = 0; arr[o + 7] = 0;
+      arr[o + 8] = 0; arr[o + 9] = 0; arr[o + 10] = s; arr[o + 11] = 0;
+      arr[o + 12] = p.pos.x; arr[o + 13] = p.pos.y; arr[o + 14] = p.pos.z; arr[o + 15] = 1;
+    }
+    this.inst.instanceMatrix.needsUpdate = true;
+  }
+
+  // il passeggero è salito: non va più disegnato
+  hide(p) {
+    p.hidden = true;
   }
 
   // ---- interrogazioni ------------------------------------------------------
@@ -367,19 +419,24 @@ export class Belt {
     list.forEach((p, i) => {
       p.color = colors[i];
       p.pulse = 0;
-      p.pulseDelay = Math.min(i, 50) * 0.016;
+      p.pulseDelay = Math.min(i, 60) * 0.012;
       p.recolored = false;
     });
   }
 
+  // ingombro: `minZ` è la cima dei rami, `ringTopZ` la cima dell'anello
   extents() {
-    let minZ = Infinity, halfW = 0;
-    for (const p of this.ring.pts) { minZ = Math.min(minZ, p.z); halfW = Math.max(halfW, Math.abs(p.x)); }
+    let ringTopZ = Infinity, halfW = 0;
+    for (const p of this.ring.pts) {
+      ringTopZ = Math.min(ringTopZ, p.z);
+      halfW = Math.max(halfW, Math.abs(p.x));
+    }
+    let minZ = ringTopZ;
     for (const f of this.feeders) {
       const end = f.J.clone().addScaledVector(f.dir, f.length);
       minZ = Math.min(minZ, end.z);
-      halfW = Math.max(halfW, Math.abs(end.x), Math.abs(f.J.x));
+      halfW = Math.max(halfW, Math.abs(f.J.x));
     }
-    return { minZ, halfW };
+    return { minZ, ringTopZ, halfW: halfW + this.laneW / 2 };
   }
 }

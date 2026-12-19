@@ -8,11 +8,11 @@ Prototipo 3D (HTML + three.js) di un puzzle in stile "parking jam" con passegger
 - Il veicolo percorre la strada attorno alla griglia e si ferma in uno dei **5 slot**.
 - In alto c'è un **anello che gira di continuo**, alimentato da **due rami** (sinistro e destro) pieni di passeggeri in attesa, a blocchi dello stesso colore.
 - In basso l'anello ha il **cancello** (linea gialla): i passeggeri che ci passano davanti salgono, **correndo in fila indiana**, sul veicolo parcheggiato del loro colore (se più d'uno, quello parcheggiato da più tempo). Gli altri fanno un altro giro.
-- Sotto ogni veicolo parcheggiato c'è un **contatore** con i passeggeri che mancano. Quando è pieno (auto 4 posti, bus 6) il veicolo riparte e libera lo slot.
+- Sotto ogni veicolo parcheggiato c'è un **contatore** con i passeggeri che mancano. Quando è pieno il veicolo riparte (con un po' di polvere) e libera lo slot. Le capienze crescono col livello: a pieno regime le auto portano 12-16 passeggeri e i bus 26-34.
 - Quando un passeggero sale resta un **vuoto** che viaggia con l'anello: il **primo ramo che il vuoto incontra** (prima il sinistro, poi il destro) lo riempie col suo prossimo passeggero.
 - **Vinci** quando tutti i passeggeri sono a bordo. **Perdi** quando tutti gli slot sono occupati e sull'anello non c'è nessun passeggero che possa salire sui veicoli parcheggiati (e i rami non hanno più modo di rifornirlo).
 
-La quota di passeggeri che all'inizio sta sull'anello scende col livello (dal 50% al 20%): più è bassa, più i colori che servono sono ancora nei rami e bisogna scegliere con cura quali veicoli parcheggiare.
+La scala segue il gioco originale: fino a 34 veicoli in una griglia 9×11 e oltre 500 passeggeri piccoli e fitti (anello a forma di cuore con 2-6 passeggeri per fila, rami che escono dallo schermo). I passeggeri sono disegnati con una sola `InstancedMesh`, quindi la folla costa pochissimo.
 
 ## Booster (1 uso ciascuno per livello, `BOOSTER_USES` in `src/main.js`)
 
