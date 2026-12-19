@@ -33,7 +33,7 @@ assert.ok(wildLevels.length > 20, 'jolly presenti nei livelli alti');
 assert.equal(Math.min(...wildLevels) >= 8, true, 'i jolly iniziano dal livello 8');
 const types = new Set();
 for (let n = 1; n <= 60; n++) generateLevel(n).vehicles.forEach((v) => types.add(v.type));
-assert.deepEqual([...types].sort(), ['car', 'coach', 'moto', 'truck', 'van']);
+assert.deepEqual([...types].sort(), ['car', 'coach', 'truck', 'van']);
 console.log(`OK: ${totalPass} livelli verificati (jolly in ${wildLevels.length} livelli)`);
 
 // ---- Booster: Mescola (designBelt da stato parziale) e Disporre (rearrange) ----

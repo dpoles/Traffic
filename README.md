@@ -4,7 +4,7 @@ Prototipo 3D (HTML + three.js) di un puzzle in stile "parking jam" con passegger
 
 ## Come si gioca
 
-- In basso c'è un parcheggio pieno di veicoli (moto, auto, furgoni, corriere e camion). Ogni veicolo ha una **freccia**: tocca un veicolo e, se la strada davanti è libera, esce in quella direzione.
+- In basso c'è un parcheggio pieno di veicoli (auto, furgoni, corriere e camion). Ogni veicolo ha una **freccia**: tocca un veicolo e, se la strada davanti è libera, esce in quella direzione.
 - Il veicolo percorre la strada attorno alla griglia e si ferma in uno dei **5 slot**.
 - In alto c'è un **anello che gira di continuo**, alimentato da **due rami** (sinistro e destro) pieni di passeggeri in attesa, a blocchi dello stesso colore.
 - In basso l'anello ha il **cancello** (linea gialla): i passeggeri che ci passano davanti salgono, **correndo in fila indiana**, sul veicolo parcheggiato del loro colore (se più d'uno, quello parcheggiato da più tempo). Gli altri fanno un altro giro.
@@ -47,15 +47,17 @@ Slot extra sbloccabili con monete/pubblicità, ricompense per ottenere più boos
 
 - I livelli sono illimitati e si scelgono toccando il titolo "Livello N" (sbloccati man mano; ogni 5 livelli ce n'è uno "duro", segnato con 🔥).
 - La difficoltà cresce a lungo: griglia fino a 9×9 (le celle restano grandi), fino a ~42 veicoli, 3→8 colori, capienze maggiori, più veicoli che si bloccano a vicenda e, dal livello ~25, una soluzione che usa tutti e 5 gli slot (nessun margine).
-- Veicoli: moto (1 cella, dal livello 2), auto (2 celle: berlina, utilitaria, sportiva), furgone (3), corriera (4, dal livello 6) e camion (4, dal livello 10), questi ultimi molto capienti. I modelli sono in `src/vehicles.js`.
+- Veicoli: auto (2 celle: berlina, utilitaria, sportiva), furgone (3), corriera (4, dal livello 6) e camion (4, dal livello 10), questi ultimi molto capienti. I modelli sono in `src/vehicles.js`.
 
 ## Suoni e tema "Rock"
 
-- **Suoni**: tutti sintetizzati con WebAudio (nessun file audio), in `src/audio.js`. Effetti per tocco, veicolo bloccato, motore alla partenza, frenata nello slot, passeggeri che salgono (note di scala pentatonica che salgono a catena), veicolo che parte sgommando, booster, vittoria e sconfitta. L'audio parte al primo tocco (regola dei browser). Il pulsante 🔊 in alto a sinistra silenzia tutto (scelta ricordata); la pausa ferma anche la musica.
-- **Temi**: il pulsante 🎸/🌸 cambia tra il giardino "sakura" (musica morbida a pizzico) e il palco **Rock** (amplificatori, fulmini al neon, riflettori e un riff hard rock originale in Mi con batteria e basso). Si può forzare con `?theme=rock`. Il cambio di tema ricomincia il livello corrente.
+- **Suoni**: tutti sintetizzati con WebAudio (nessun file audio), in `src/audio.js`. Effetti per tocco, veicolo bloccato, motore alla partenza, frenata nello slot, passeggeri che salgono (note di scala pentatonica che salgono a catena), veicolo che parte sgommando, booster, vittoria e sconfitta. L'audio parte al primo tocco (regola dei browser). Il pulsante 🔊 in alto a sinistra silenzia tutto (scelta ricordata); la pausa ferma i suoni. Non c'è musica di sottofondo.
+- **Temi**: il pulsante 🎸/🌸 cambia tra il giardino "sakura" (musica morbida a pizzico) e il palco **Rock** (amplificatori, fulmini al neon, riflettori (nessuna musica di sottofondo)). Si può forzare con `?theme=rock`. Il cambio di tema ricomincia il livello corrente.
 - Il tema Rock è ispirato a uno stile generico hard rock: non usa nome, logo né brani di gruppi esistenti.
 
 ## Veicoli jolly e Torretta
 
 - **Jolly** (dal livello 8): veicolo bianco con strisce arcobaleno e stella. Carica passeggeri di *qualunque* colore, ma solo quelli che non hanno un veicolo del loro colore a cui salire e solo se di quel colore ce ne sono più di quanti ne servano ai veicoli colorati: così nessun colore resta mai a corto di passeggeri. Il generatore (`designBelt`) prevede già i passeggeri "extra" destinati ai jolly e la soluzione di progetto resta verificata.
 - **Torretta** (quarto booster, un uso per livello): scegli un colore e la torretta, che spunta sull'isola al centro dell'anello, elimina tutti i passeggeri di quel colore ancora in coda. I posti che servivano a quel colore spariscono dai veicoli: quelli già parcheggiati ripartono, quelli ancora in griglia vanno comunque tolti (partono subito dallo slot). Se avanzano passeggeri destinati ai jolly, si riduce la capienza dei jolly.
+
+- **Orsetto viaggiatore**: una mascotte originale (cappello rosso, cappotto blu, valigia) viaggia sul tetto di circa un veicolo su cinque, solo come decorazione.

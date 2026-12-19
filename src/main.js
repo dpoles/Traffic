@@ -33,12 +33,12 @@ const BOARD_INTERVAL = 0.05; // intervallo minimo tra due passeggeri che salgono
 const BOOSTER_USES = 1; // usi di ogni booster per livello
 const DISPLAY_SLOTS = 8; // 6 giocabili (VIP + 5) e 2 bloccati con il "+"
 const SLOT_X = (i) => (i - (DISPLAY_SLOTS - 1) / 2) * 1.3;
-const SLOT_Z = -0.95;
-const SLOT_LEN = 2.1;
+const SLOT_Z = -0.05; // il bordo alto degli slot sta sotto il bordo basso dell'anello (nessuna sovrapposizione)
+const SLOT_LEN = 2.3;
 const SLOT_W = 1.16;
 const PARK_SC = 1.0; // scala dei veicoli una volta nello slot
-const ROAD_Z = 0.95; // corsia davanti agli slot
-const GRID_TOP = 2.7; // z del bordo superiore della griglia
+const ROAD_Z = 1.9; // corsia davanti agli slot
+const GRID_TOP = 3.0; // z del bordo superiore della griglia
 let paused = false;
 // la griglia è ruotata di qualche grado ("a sghembo") come nel gioco originale
 const GRID_ROT = -0.2;
@@ -173,33 +173,33 @@ const MAT_HEX = (color) => '#' + COLORS[color].hex.toString(16).padStart(6, '0')
 
 function makeBadge(hex) {
   const canvas = document.createElement('canvas');
-  canvas.width = 256; canvas.height = 128;
+  canvas.width = 192; canvas.height = 128;
   const ctx = canvas.getContext('2d');
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-  sprite.scale.set(1.5, 0.75, 1);
+  sprite.scale.set(1.25, 0.83, 1);
   sprite.renderOrder = 10;
   const set = (n) => {
-    ctx.clearRect(0, 0, 256, 128);
+    ctx.clearRect(0, 0, 192, 128);
     ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.roundRect(6, 6, 244, 116, 34); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(4, 4, 184, 120, 36); ctx.fill();
     if (hex) {
       ctx.fillStyle = hex;
     } else {
       // veicolo jolly: sfondo arcobaleno
-      const gr = ctx.createLinearGradient(16, 0, 240, 0);
+      const gr = ctx.createLinearGradient(12, 0, 180, 0);
       ['#e5383b', '#ff8a1f', '#ffc914', '#2fc441', '#3a86ff', '#9b51ff'].forEach((c, i) => gr.addColorStop(i / 5, c));
       ctx.fillStyle = gr;
     }
-    ctx.beginPath(); ctx.roundRect(16, 16, 224, 96, 26); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(12, 12, 168, 104, 28); ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 84px "Trebuchet MS", "Arial Black", sans-serif';
+    ctx.font = '900 92px "Trebuchet MS", "Arial Black", sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
     ctx.lineWidth = 12; ctx.strokeStyle = 'rgba(40,20,70,0.55)';
-    ctx.strokeText(String(n), 128, 68);
-    ctx.fillText(String(n), 128, 68);
+    ctx.strokeText(String(n), 96, 68);
+    ctx.fillText(String(n), 96, 68);
     tex.needsUpdate = true;
   };
   return { sprite, set };
@@ -262,8 +262,8 @@ function addPlane(w, d, x, z, color, y = 0, receive = true, radius = 0) {
 const ground = {
   top: addPlane(60, 60, 0, -20, 0xf0c9d6, -0.02),
   park: addPlane(60, 40, 0, 17, 0xc6c9e6, -0.015), // parcheggio: da z=-4.3 in giù
-  road: addPlane(40, 4.7, 0, -0.65, 0x8a8ba0, 0.0, true, 0), // asfalto slot, a tutta larghezza
-  curb: addPlane(40, 0.16, 0, 1.7, 0xb9bacd, 0.004, true, 0), // cordolo chiaro
+  road: addPlane(40, 4.35, 0, 0.275, 0x8a8ba0, 0.0, true, 0), // asfalto slot, a tutta larghezza
+  curb: addPlane(40, 0.16, 0, 2.45, 0xb9bacd, 0.004, true, 0), // cordolo chiaro
 };
 
 // Giardino giapponese: ciliegi, lanterna, fontana di bambù e petali sul prato
@@ -906,6 +906,9 @@ function update(dt) {
         m.rotation.y = v.heading;
         m.userData.arrow.visible = false;
         m.userData.badge.sprite.visible = true;
+        // il contatore resta della stessa dimensione sullo schermo anche sui veicoli lunghi, che da parcheggiati si rimpiccioliscono
+        m.userData.badge.sprite.scale.set(1.25 / v.psc, 0.83 / v.psc, 1);
+        m.userData.badge.sprite.position.set(-(m.userData.L / 2 + 0.5 / v.psc), 0.3 / v.psc, 0);
         m.userData.badge.set(v.cap - v.reserved);
         popVehicle(v);
         sfx.park();
@@ -1443,7 +1446,7 @@ function fitCamera() {
     return { maxX, minY, maxY };
   };
   // distanza minima tale che il contenuto stia nel frame (spazio per barra in alto e suggerimento in basso)
-  const TOP = 0.84, BOTTOM = -0.72;
+  const TOP = 0.84, BOTTOM = -0.85;
   let shift = 0;
   let d = 60;
   for (let outer = 0; outer < 3; outer++) {

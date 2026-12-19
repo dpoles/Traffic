@@ -21,6 +21,11 @@ export const M = {
   light: new THREE.MeshStandardMaterial({ color: 0xfff3b0, emissive: 0xffe680, emissiveIntensity: 0.7 }),
   tail: new THREE.MeshStandardMaterial({ color: 0xff3b3b, emissive: 0xb01212, emissiveIntensity: 0.6 }),
   gold: new THREE.MeshBasicMaterial({ color: 0xffc933 }),
+  fur: std(0x9c5a28, { roughness: 0.9 }),
+  snout: std(0xdba868, { roughness: 0.9 }),
+  coat: std(0x2d5fae, { roughness: 0.7 }),
+  hat: std(0xd22f27, { roughness: 0.6 }),
+  case: std(0x7a4a25, { roughness: 0.7 }),
 };
 
 class Parts {
@@ -93,6 +98,24 @@ function rainbow(P, mats, x, y, len, W, starX, topY, sc = 1, roofX = starX, roof
     P.box(roofLen, 0.014, 0.1, 0.005, mats[ci], roofX, roofY + 0.004, (i - 2) * 0.11);
   });
   P.add(star.clone(), M.gold, starX, topY + 0.02, 0, 0, 0, 0, 0.17 * sc, 0.17 * sc, 0.17 * sc);
+}
+
+// Orsetto viaggiatore con cappello rosso, cappotto blu e valigia: una mascotte che viaggia sul tetto di
+// alcuni veicoli (solo decorazione). Guarda in avanti (+x).
+function bear(P, x, y, sc) {
+  const z0 = 0;
+  P.box(0.3 * sc, 0.3 * sc, 0.34 * sc, 0.1 * sc, M.coat, x, y + 0.17 * sc, z0); // cappotto
+  P.sphere(0.17 * sc, M.fur, x + 0.02 * sc, y + 0.46 * sc, z0); // testa
+  P.sphere(0.08 * sc, M.snout, x + 0.14 * sc, y + 0.42 * sc, z0, 1, 0.8, 1.2); // muso
+  P.sphere(0.032 * sc, M.dark, x + 0.215 * sc, y + 0.45 * sc, z0); // naso
+  for (const z of [-1, 1]) {
+    P.sphere(0.06 * sc, M.fur, x - 0.01 * sc, y + 0.58 * sc, z * 0.14 * sc); // orecchie
+    P.sphere(0.024 * sc, M.dark, x + 0.15 * sc, y + 0.5 * sc, z * 0.07 * sc); // occhi
+    P.sphere(0.06 * sc, M.fur, x + 0.04 * sc, y + 0.06 * sc, z * 0.13 * sc, 1.4, 0.8, 1); // piedini
+  }
+  P.cyl(0.2 * sc, 0.2 * sc, 0.025 * sc, M.hat, x + 0.01 * sc, y + 0.62 * sc, z0, 0, 0, 0, 16); // tesa del cappello
+  P.cyl(0.1 * sc, 0.13 * sc, 0.11 * sc, M.hat, x + 0.01 * sc, y + 0.69 * sc, z0, 0, 0, 0, 14); // cupola
+  P.box(0.15 * sc, 0.11 * sc, 0.2 * sc, 0.02 * sc, M.case, x - 0.02 * sc, y + 0.06 * sc, 0.3 * sc); // valigia
 }
 
 // ---- modelli --------------------------------------------------------------
@@ -246,6 +269,14 @@ export function buildVehicleBody(v, mats) {
     case 'coach': topY = coach(P, body, L, W, mats, v.wild); break;
     case 'truck': topY = truck(P, body, L, W, mats, v.wild); break;
     default: topY = car(P, body, L, W, v.id % 3, mats, v.wild);
+  }
+  // l'orsetto viaggia sul tetto di circa un veicolo su cinque (non su moto e jolly)
+  if (!v.wild && v.type !== 'moto' && v.id % 5 === 2) {
+    const var0 = v.id % 3;
+    if (v.type === 'car') bear(P, -0.33 * L, var0 === 0 ? 0.5 : var0 === 1 ? 0.79 : 0.445, 1.1);
+    else if (v.type === 'van') bear(P, -0.36 * L, 1.05, 1.35);
+    else if (v.type === 'coach') bear(P, 0.33 * L, 1.14, 1.35);
+    else bear(P, -0.4 * L, 1.395, 1.35);
   }
   P.build(g, v.id);
   if (v.type === 'moto') {

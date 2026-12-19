@@ -14,7 +14,6 @@ export const COLORS = [
 // len = celle occupate sulla griglia. La capienza (cap) varia da veicolo a veicolo
 // e cresce col livello (vedi capacityFor).
 export const VEHICLE_TYPES = {
-  moto: { len: 1 }, // moto (dal livello 2): piccola, pochi passeggeri
   car: { len: 2 }, // auto (berlina, utilitaria, sportiva)
   van: { len: 3 }, // furgone
   coach: { len: 4 }, // corriera (dal livello 6): molto capiente
@@ -31,7 +30,6 @@ export function capacityFor(type, capMul, rnd) {
     case 'truck': return 2 * Math.round(11 * capMul) + 4 * Math.floor(rnd() * 3);
     case 'coach': return 2 * Math.round(9 * capMul) + 4 * Math.floor(rnd() * 3);
     case 'van': return 2 * Math.round(8 * capMul) + 4 * Math.floor(rnd() * 3);
-    case 'moto': return Math.max(2, Math.round(2.5 * capMul)) + Math.floor(rnd() * 2);
     default: return 2 * Math.round(4 * capMul) + 2 * Math.floor(rnd() * 3);
   }
 }
@@ -60,10 +58,9 @@ export function levelConfig(n) {
     // griglia al massimo 9×9: i veicoli restano grandi come nel gioco originale e riempiono la larghezza dello schermo
     cols: Math.min(9, 5 + Math.floor(kk / 4)),
     rows: Math.min(9, 6 + Math.floor(kk / 4)),
-    vehicles: Math.min(42, 8 + Math.round(kk * 2.4)),
+    vehicles: Math.min(36, 8 + Math.round(kk * 2.4)),
     colors: Math.min(COLORS.length, 3 + Math.floor(kk / 2)),
     vanRatio: Math.min(0.4, 0.2 + kk * 0.02),
-    motoRatio: kk >= 1 ? 0.07 : 0,
     // veicoli jolly (dal livello 8): raccolgono i passeggeri di qualunque colore
     wildCount: kk >= 7 ? Math.min(3, 1 + Math.floor((kk - 7) / 14)) : 0,
     coachRatio: kk >= 5 ? lin(0.04, 0.16, 5, 40) : 0,
@@ -267,7 +264,7 @@ function tryGenerate(n, seed) {
   for (let attempt = 0; attempt < 4000 && placed.length < cfg.vehicles; attempt++) {
     const r = rnd();
     let type = 'car', acc = 0;
-    for (const [t, q] of [['truck', cfg.truckRatio], ['coach', cfg.coachRatio], ['van', cfg.vanRatio], ['moto', cfg.motoRatio]]) {
+    for (const [t, q] of [['truck', cfg.truckRatio], ['coach', cfg.coachRatio], ['van', cfg.vanRatio]]) {
       acc += q;
       if (r < acc) { type = t; break; }
     }
@@ -294,13 +291,36 @@ function tryGenerate(n, seed) {
     for (const [cx, cy] of vehicleCells(v)) occ.set(cx + ',' + cy, v.id);
   }
 
+  // Riempimento dei vuoti: un veicolo "inserito per primo" (esce per ultimo) può avere la strada bloccata
+  // da chiunque, purché nessun altro veicolo debba passare sopra di lui. Così la griglia diventa fitta.
+  for (let attempt = 0; attempt < 3000 && placed.length < cfg.vehicles; attempt++) {
+    const r = rnd();
+    let type = 'car', acc = 0;
+    for (const [t, q] of [['truck', cfg.truckRatio], ['coach', cfg.coachRatio], ['van', cfg.vanRatio]]) {
+      acc += q;
+      if (r < acc) { type = t; break; }
+    }
+    const { len } = VEHICLE_TYPES[type];
+    const horiz = rnd() < 0.5;
+    const w = horiz ? len : 1;
+    const h = horiz ? 1 : len;
+    if (w > cols || h > rows) continue;
+    const v = { id: -1, type, len, cap: capacityFor(type, cfg.capMul, rnd), horiz, dir: rnd() < 0.5 ? 1 : -1, x: Math.floor(rnd() * (cols - w + 1)), y: Math.floor(rnd() * (rows - h + 1)), color: 0 };
+    if (vehicleCells(v).some(([cx, cy]) => occ.has(cx + ',' + cy))) continue;
+    const mine = new Set(vehicleCells(v).map(([cx, cy]) => cx + ',' + cy));
+    if (placed.some((o) => pathCells(o, cols, rows).some(([cx, cy]) => mine.has(cx + ',' + cy)))) continue;
+    placed.unshift(v);
+    for (const [cx, cy] of vehicleCells(v)) occ.set(cx + ',' + cy, -1);
+  }
+  placed.forEach((v, i) => (v.id = i));
+
   // Ordine di uscita garantito: inverso rispetto all'inserimento
   const order = placed.map((v) => v.id).reverse();
 
   // Veicoli jolly: qualunque veicolo tranne le moto
   const wildIds = new Set();
   if (placed.length >= 6) {
-    const cand = placed.filter((v) => v.type !== 'moto').map((v) => v.id);
+    const cand = placed.filter((v) => true).map((v) => v.id);
     for (let i = 0; i < cfg.wildCount && cand.length; i++) wildIds.add(cand.splice(Math.floor(rnd() * cand.length), 1)[0]);
   }
   for (const v of placed) if (wildIds.has(v.id)) { v.wild = true; v.color = WILD; }
