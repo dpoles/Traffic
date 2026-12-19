@@ -51,11 +51,13 @@ Slot extra sbloccabili con monete/pubblicità, ricompense per ottenere più boos
 
 ## Punteggio, monete e negozio
 
-- **Difficoltà**: ogni livello mostra nome e stelle (Facile ★ → Medio ★★ → Difficile ★★★ → Esperto ★★★★ → Folle ★★★★★) in un riquadro sotto il titolo, in un banner a inizio livello e nella lista livelli (puntini). `difficultyOf(n)` in `src/levelgen.js`; cresce con il livello e i livelli 🔥 (ogni 5) valgono di più. Ogni stella vale +35% di punti, i livelli 🔥 +25%.
+- **Difficoltà**: ogni livello mostra nome e stelle (Facile ★ → Medio ★★ → Difficile ★★★ → Molto difficile ★★★★ → Estremo ★★★★★ (livello ~38 in poi)) in un riquadro sotto il titolo, in un banner a inizio livello e nella lista livelli (puntini). `difficultyOf(n)` in `src/levelgen.js`; cresce con il livello e i livelli 🔥 (ogni 5) valgono di più. Ogni stella vale +35% di punti, i livelli 🔥 +25%.
 - **Punteggio**: 10 punti a passeggero salito, 40 a veicolo partito, più a fine livello bonus tempo, «nessun errore» (+150: nessun tocco su veicoli bloccati) e «nessun bonus usato» (+150), tutto × il moltiplicatore di difficoltà. Si vedono il punteggio in corso (⭐), quello finale con il dettaglio e il record per livello.
 - **Stelle prestazione** (1–3): completato, senza errori, senza bonus.
 - **Monete** 🪙: a livello superato `10 + 6×stelle difficoltà + 5×stelle prestazione (+15 se 🔥)`; metà se il livello era già stato superato; nulla se si perde. Si parte con 100 monete.
 - **Bonus accumulabili**: i booster non si rigenerano più a ogni livello ma sono un inventario (1 di ciascuno all'inizio, +1 in regalo ogni 3 livelli superati per la prima volta). Il numero è nel badge del pulsante; a zero compare «+» e il tocco apre il **negozio** (anche toccando le monete in alto): VIP 40, Disporre 30, Mescola 30, Torretta 60.
+- Dopo il livello ~16 i parametri "grossi" (griglia 9×9, 36 veicoli) sono al massimo, quindi la difficoltà continua a salire con più colori (fino a 9), catene di veicoli bloccati più lunghe, colori giusti più lontani sull'anello e capienze maggiori. Con un giocatore simulato che sceglie sempre il veicolo che carica più passeggeri, la vittoria passa da quasi sempre (livelli 1-4) a quasi mai (dal ~20).
+- Icone dei booster: modelli 3D (corona, frecce, dado, torretta) disegnati con three.js in `src/icons.js` e convertiti in immagini all'avvio.
 - Profilo (monete, punteggio, record, inventario) salvato nel browser (`localStorage`, chiave `trafficProfile`). Debug: `__game.profile`, `__game.refill(n)`.
 
 ## Suoni e tema "Rock"

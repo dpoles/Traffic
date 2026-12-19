@@ -93,9 +93,11 @@ console.log(`OK: booster verificati su ${boosterChecks} livelli`);
   }
   assert.equal(difficultyOf(1).name, 'Facile');
   assert.equal(difficultyOf(80).stars, 5);
+  assert.equal(difficultyOf(80).name, 'Estremo');
+  assert.ok(difficultyOf(30).name === 'Molto difficile' && difficultyOf(30).stars === 4, 'L30 deve essere molto difficile');
   assert.ok(difficultyOf(10).mult > difficultyOf(9).mult, 'i livelli duri valgono di più');
   // la difficoltà "media" di blocchi di 10 livelli è strettamente crescente fino al massimo
   const avg = (a) => { let t = 0; for (let n = a; n < a + 10; n++) t += difficultyOf(n).mult; return t / 10; };
-  assert.ok(avg(1) < avg(11) && avg(11) < avg(21) && avg(21) < avg(31) && avg(31) < avg(41), 'difficoltà non crescente');
+  assert.ok(avg(1) < avg(11) && avg(11) < avg(21) && avg(21) < avg(31) && avg(31) < avg(41) && avg(41) <= avg(51), 'difficoltà non crescente');
   console.log('OK: difficoltà crescente (da ' + difficultyOf(1).name + ' a ' + difficultyOf(80).name + ')');
 }

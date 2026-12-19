@@ -114,6 +114,10 @@
   #boosters { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 8px; padding: 0 12px max(8px, env(safe-area-inset-bottom)); pointer-events: none; }
   .boost { pointer-events: auto; position: relative; width: 66px; padding: 4px 2px 4px; border: none; border-radius: 14px; background: linear-gradient(#5db4ff, #2f86f0); color: #fff; font: 800 10.5px "Trebuchet MS", system-ui, sans-serif; box-shadow: 0 5px 0 #1b5cb3, 0 8px 12px rgba(0,0,0,.25); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
   .boost .ico { font-size: 22px; line-height: 26px; filter: drop-shadow(0 2px 0 rgba(0,0,0,.2)); }
+  .boost .ico { height: 34px; overflow: visible; display: flex; align-items: center; justify-content: center; }
+  .ico3d { width: 44px; height: 44px; margin: -5px 0; display: block; filter: drop-shadow(0 2px 1px rgba(0,0,0,.35)); pointer-events: none; }
+  .ico3d.big { width: 48px; height: 48px; margin: -4px 0; }
+  .boost:disabled .ico3d { filter: grayscale(.85) drop-shadow(0 2px 1px rgba(0,0,0,.25)); }
   .boost .count { position: absolute; top: -7px; right: -5px; min-width: 20px; height: 20px; line-height: 18px; border-radius: 10px; background: #22c55e; border: 2px solid #fff; font-size: 12px; text-align: center; box-shadow: 0 2px 0 rgba(0,0,0,.2); }
   .boost.on { outline: 3px solid #ffd21f; }
   #aim { position: absolute; left: 0; right: 0; bottom: 70px; display: none; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }

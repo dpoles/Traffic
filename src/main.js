@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Belt } from './belt.js';
 import { createAudio } from './audio.js';
 import { buildVehicleBody } from './vehicles.js';
+import { renderBoosterIcons } from './icons.js';
 import {
   COLORS,
   SLOT_COUNT,
@@ -583,6 +584,13 @@ const BOOSTERS = {
   turret: { name: 'Torretta', ico: '🎯', price: 60, desc: 'Elimina un colore' },
 };
 const BOOSTER_KEYS = Object.keys(BOOSTERS);
+// icone 3D (immagini disegnate una volta con three.js); se WebGL non basta restano le emoji
+const ICONS = renderBoosterIcons();
+const iconHtml = (k, cls = 'ico3d') => (ICONS[k] ? '<img class="' + cls + '" alt="" src="' + ICONS[k] + '">' : BOOSTERS[k].ico);
+for (const k of BOOSTER_KEYS) {
+  const btn = document.getElementById('b-' + k);
+  if (btn && ICONS[k]) btn.querySelector('.ico').innerHTML = iconHtml(k);
+}
 function loadProfile() {
   let p = null;
   try { p = JSON.parse(localStorage.getItem('trafficProfile')); } catch (e) { p = null; }
@@ -1189,7 +1197,7 @@ function paintShop() {
     const b = BOOSTERS[k];
     const row = document.createElement('div');
     row.className = 'shop-row';
-    row.innerHTML = '<span class="ico">' + b.ico + '</span><span class="nm">' + b.name + '<small>' + b.desc + ' · ne hai ' + profile.inv[k] + '</small></span>';
+    row.innerHTML = '<span class="ico">' + iconHtml(k, 'ico3d big') + '</span><span class="nm">' + b.name + '<small>' + b.desc + ' · ne hai ' + profile.inv[k] + '</small></span>';
     const btn = document.createElement('button');
     btn.textContent = '🪙 ' + b.price;
     btn.disabled = profile.coins < b.price;

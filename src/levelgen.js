@@ -9,6 +9,7 @@ export const COLORS = [
   { name: 'viola', hex: 0x9b51ff },
   { name: 'rosa', hex: 0xff5fb4 },
   { name: 'marrone', hex: 0x8d5a2e },
+  { name: 'turchese', hex: 0x12c8c0 },
 ];
 
 // len = celle occupate sulla griglia. La capienza (cap) varia da veicolo a veicolo
@@ -63,26 +64,28 @@ export function levelConfig(n) {
     vanRatio: Math.min(0.4, 0.2 + kk * 0.02),
     // veicoli jolly (dal livello 8): raccolgono i passeggeri di qualunque colore
     wildCount: kk >= 7 ? Math.min(3, 1 + Math.floor((kk - 7) / 14)) : 0,
-    coachRatio: kk >= 5 ? lin(0.04, 0.16, 5, 40) : 0,
-    truckRatio: kk >= 9 ? lin(0.03, 0.14, 9, 50) : 0,
-    capMul: Math.min(2.4, 0.8 + kk * 0.05),
+    coachRatio: kk >= 5 ? lin(0.04, 0.2, 5, 60) : 0,
+    truckRatio: kk >= 9 ? lin(0.03, 0.18, 9, 70) : 0,
+    capMul: Math.min(2.6, 0.8 + kk * 0.045),
     // quota dei passeggeri che all'inizio sta sull'anello: più è bassa, più i colori giusti sono lontani
-    ringShare: Math.max(0.22, 0.55 - 0.02 * kk),
+    ringShare: Math.max(0.12, 0.55 - 0.016 * kk),
     // quanti slot servono al minimo per la soluzione "di progetto": 3 nei primi livelli, 5 (nessun margine)
     // dal livello ~25; più è alto, più il livello è severo
     designSlots: Math.min(SLOT_COUNT, 3 + Math.floor(kk / 8)),
     // probabilità che un veicolo inserito debba bloccarne un altro: catene di dipendenze più lunghe
-    blockBias: lin(0, 0.85, 3, 40),
+    blockBias: lin(0, 0.97, 3, 60),
     hard,
   };
 }
 
 // difficoltà "percepita" del livello: cresce con il numero del livello, i livelli ogni 5 pesano di più
-export const DIFF_NAMES = ['Facile', 'Medio', 'Difficile', 'Esperto', 'Folle'];
+export const DIFF_NAMES = ['Facile', 'Medio', 'Difficile', 'Molto difficile', 'Estremo'];
+// soglie (sul numero di livello "pesato") per passare alla fascia successiva: 4 → Medio, 12 → Difficile, 24 → Molto difficile, 38 → Estremo
+const DIFF_STEPS = [4, 12, 24, 38];
 export function difficultyOf(n) {
   const hard = n > 1 && n % 5 === 0;
   const v = n - 1 + (hard ? 3 : 0);
-  const stars = Math.min(5, 1 + Math.floor(v / 9));
+  const stars = 1 + DIFF_STEPS.filter((t) => v >= t).length;
   return {
     stars,
     name: DIFF_NAMES[stars - 1],
