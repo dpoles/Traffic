@@ -38,6 +38,8 @@ export function levelConfig(n) {
     vehicles: Math.min(24, 6 + k * 2),
     colors: Math.min(COLORS.length, 3 + Math.floor(k / 2)),
     busRatio: Math.min(0.45, 0.25 + k * 0.03),
+    // quota dei passeggeri che all'inizio sta sull'anello: più è bassa, più i colori giusti sono lontani
+    ringShare: Math.max(0.2, 0.5 - 0.03 * k),
     // quanti slot servono al minimo per la soluzione "di progetto":
     // più è basso, più il livello è permissivo
     designSlots: Math.min(SLOT_COUNT - 1, 3 + Math.floor(k / 4)),
@@ -234,7 +236,7 @@ function tryGenerate(n, seed) {
   // Costruzione del nastro simulando la soluzione di progetto
   const belt = designBelt([], order.map((id) => placed[id]), cfg.designSlots, rnd);
 
-  return { n, seed, cols, rows, vehicles: placed, order, belt, designSlots: cfg.designSlots, targetVehicles: cfg.vehicles };
+  return { n, seed, cols, rows, vehicles: placed, order, belt, designSlots: cfg.designSlots, ringShare: cfg.ringShare, targetVehicles: cfg.vehicles };
 }
 
 export function generateLevel(n) {

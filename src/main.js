@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Belt } from './belt.js';
 import {
   COLORS,
   SLOT_COUNT,
@@ -20,6 +21,7 @@ import {
 // ---------------------------------------------------------------------------
 const CELL = 1;
 const TOTAL_SLOTS = SLOT_COUNT + 1; // indice 0 = slot VIP (sbloccabile col booster), 1..5 = slot normali
+const RUN_SPEED = 8.5; // velocità dei passeggeri che corrono verso il veicolo
 const BOOSTER_USES = 1; // usi di ogni booster per livello
 const SLOT_X = (i) => (i - (TOTAL_SLOTS - 1) / 2) * 1.55;
 const SLOT_Z = -0.7;
@@ -28,7 +30,6 @@ const SLOT_W = 1.2;
 const ROAD_Z = 1.5; // corsia davanti agli slot
 const GRID_TOP = 2.6; // z del bordo superiore della griglia
 const GATE = new THREE.Vector3(0, 0, -6.0); // punto di uscita dei passeggeri
-const BELT_CENTER_Z = -9.4;
 
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -91,6 +92,34 @@ const personGeo = (() => {
 // ---------------------------------------------------------------------------
 // Veicoli
 // ---------------------------------------------------------------------------
+const MAT_HEX = (color) => '#' + COLORS[color].hex.toString(16).padStart(6, '0');
+
+function makeBadge(hex) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128; canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  sprite.scale.set(0.95, 0.475, 1);
+  sprite.renderOrder = 10;
+  const set = (n) => {
+    ctx.clearRect(0, 0, 128, 64);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.roundRect(4, 4, 120, 56, 18); ctx.fill();
+    ctx.fillStyle = hex;
+    ctx.beginPath(); ctx.roundRect(9, 9, 110, 46, 14); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 38px "Trebuchet MS", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.strokeText(String(n), 64, 34);
+    ctx.fillText(String(n), 64, 34);
+    tex.needsUpdate = true;
+  };
+  return { sprite, set };
+}
+
 function makeVehicleMesh(v) {
   const g = new THREE.Group();
   const L = v.len * CELL - 0.1;
@@ -166,7 +195,13 @@ function makeVehicleMesh(v) {
   seats.visible = false;
   g.add(seats);
 
-  g.userData = { arrow, seats, seatMeshes, topY, L };
+  // contatore dei passeggeri ancora da caricare (come nel gioco originale)
+  const badge = makeBadge(MAT_HEX(v.color));
+  badge.sprite.position.set(-(L / 2 + 0.62), 0.3, 0);
+  badge.sprite.visible = false;
+  g.add(badge.sprite);
+
+  g.userData = { arrow, seats, seatMeshes, topY, L, badge };
   return g;
 }
 
@@ -268,90 +303,6 @@ const cellX = (c, cols) => (c - (cols - 1) / 2) * CELL;
 const cellZ = (r) => GRID_TOP + (r + 0.5) * CELL;
 
 // ---------------------------------------------------------------------------
-// Binario dei passeggeri (spirale ellittica che termina al "cancello")
-// ---------------------------------------------------------------------------
-const LANE = 0.95; // distanza tra le spire
-const COL_OFF = 0.17; // scostamento laterale delle due colonne
-let track = null;
-
-function buildTrack(passengerCount) {
-  const a0 = 4.7, b0 = 3.4;
-  const pts = [];
-  const lens = [0];
-  const rowsNeeded = Math.ceil(passengerCount / 2);
-  const spacing = 0.31;
-  const needed = rowsNeeded * spacing + 1.2;
-  let phi = 0;
-  let len = 0;
-  const step = 0.05;
-  const point = (p) => {
-    const t = p / (Math.PI * 2);
-    const a = Math.max(a0 - LANE * t, 0.5);
-    const b = Math.max(b0 - LANE * t, 0.4);
-    return new THREE.Vector3(a * Math.sin(p), 0, BELT_CENTER_Z + b * Math.cos(p));
-  };
-  pts.push(point(0));
-  while (len < needed && phi < Math.PI * 2 * 4) {
-    phi += step;
-    const p = point(phi);
-    len += p.distanceTo(pts[pts.length - 1]);
-    pts.push(p);
-    lens.push(len);
-  }
-  const total = len;
-  const at = (s, out = new THREE.Vector3()) => {
-    s = Math.min(Math.max(s, 0), total);
-    let lo = 0, hi = lens.length - 1;
-    while (hi - lo > 1) {
-      const mid = (lo + hi) >> 1;
-      if (lens[mid] <= s) lo = mid; else hi = mid;
-    }
-    const f = (s - lens[lo]) / Math.max(lens[hi] - lens[lo], 1e-6);
-    return out.lerpVectors(pts[lo], pts[hi], f);
-  };
-  return { pts, lens, total, at, spacing };
-}
-
-function ribbonGeometry(pts, width) {
-  const pos = [];
-  const idx = [];
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[Math.max(i - 1, 0)], b = pts[Math.min(i + 1, pts.length - 1)];
-    const tx = b.x - a.x, tz = b.z - a.z;
-    const l = Math.hypot(tx, tz) || 1;
-    const nx = -tz / l, nz = tx / l;
-    pos.push(pts[i].x + nx * width / 2, 0, pts[i].z + nz * width / 2);
-    pos.push(pts[i].x - nx * width / 2, 0, pts[i].z - nz * width / 2);
-    if (i < pts.length - 1) {
-      const k = i * 2;
-      idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  // le normali devono puntare verso l'alto
-  const n = g.getAttribute('normal');
-  for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
-  return g;
-}
-
-let trackMeshes = [];
-function drawTrack() {
-  trackMeshes.forEach((m) => scene.remove(m));
-  trackMeshes = [];
-  const outer = new THREE.Mesh(ribbonGeometry(track.pts, 0.86), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide }));
-  outer.position.y = 0.01;
-  outer.receiveShadow = true;
-  const inner = new THREE.Mesh(ribbonGeometry(track.pts, 0.7), new THREE.MeshStandardMaterial({ color: 0xaeb2cc, roughness: 0.9, side: THREE.DoubleSide }));
-  inner.position.y = 0.02;
-  inner.receiveShadow = true;
-  scene.add(outer, inner);
-  trackMeshes.push(outer, inner);
-}
-
-// ---------------------------------------------------------------------------
 // Stato di gioco
 // ---------------------------------------------------------------------------
 const ui = {
@@ -375,7 +326,7 @@ const tmp = new THREE.Vector3();
 function clearLevel() {
   if (!G) return;
   G.vehicles.forEach((v) => v.mesh && scene.remove(v.mesh));
-  G.belt.forEach((p) => scene.remove(p.mesh));
+  G.belt.dispose();
   G.flights.forEach((f) => scene.remove(f.p.mesh));
 }
 
@@ -400,15 +351,8 @@ function startLevel(n) {
     return v;
   });
 
-  track = buildTrack(lvl.belt.length);
-  drawTrack();
-  const belt = lvl.belt.map((color, i) => {
-    const mesh = new THREE.Mesh(personGeo, mats[color]);
-    mesh.castShadow = true;
-    scene.add(mesh);
-    const row = i >> 1;
-    return { color, row, col: i & 1, s: row * track.spacing, mesh };
-  });
+  const belt = new Belt(scene, mats, personGeo, GATE.z);
+  belt.build(lvl.belt, lvl.ringShare);
 
   G = {
     n,
@@ -422,7 +366,6 @@ function startLevel(n) {
     arrangeT: 0,
     belt,
     flights: [],
-    boardTimer: 0.4,
     phase: 'play',
     seqCounter: 0,
     loseTimer: 0,
@@ -435,7 +378,6 @@ function startLevel(n) {
   paintVipSlot(false);
   refreshBoosters();
   fitCamera();
-  updateBeltPositions(1);
 }
 
 // ---------------------------------------------------------------------------
@@ -563,36 +505,29 @@ function tapVehicle(id) {
 // ---------------------------------------------------------------------------
 // Aggiornamento
 // ---------------------------------------------------------------------------
-function updateBeltPositions(dt) {
-  if (!G.belt.length) return;
-  const front = G.belt[0].row;
-  const k = dt >= 1 ? 1 : 1 - Math.exp(-dt * 9);
-  const a = new THREE.Vector3(), b = new THREE.Vector3();
-  for (const p of G.belt) {
-    const target = (p.row - front) * track.spacing;
-    p.s += (target - p.s) * k;
-    track.at(p.s, a);
-    track.at(p.s + 0.05, b);
-    const tx = b.x - a.x, tz = b.z - a.z;
-    const l = Math.hypot(tx, tz) || 1;
-    const off = (p.col ? 1 : -1) * COL_OFF;
-    p.mesh.position.set(a.x + (-tz / l) * off, 0, a.z + (tx / l) * off);
-    p.mesh.rotation.y = Math.atan2(-tz, tx) + Math.PI / 2;
-    if (p.pulse !== undefined) {
-      p.pulse += dt;
-      const u = p.pulse - p.pulseDelay;
-      if (u >= 0 && u < 0.4) {
-        p.mesh.scale.setScalar(1 + Math.sin((u / 0.4) * Math.PI) * 0.55);
-        p.mesh.position.y += Math.sin((u / 0.4) * Math.PI) * 0.35;
-        if (!p.recolored) { p.recolored = true; p.mesh.material = mats[p.color]; }
-      } else if (u >= 0.4) {
-        p.mesh.scale.setScalar(1);
-        p.pulse = undefined;
-      }
-    }
+// un passeggero in transito davanti al cancello sale sul veicolo parcheggiato da più tempo
+// (e con posti liberi) del suo stesso colore
+function tryBoard(p) {
+  let target = null;
+  for (const v of G.slots) {
+    if (v && v.color === p.color && v.reserved < v.cap && (!target || v.seq < target.seq)) target = v;
   }
-  // mostra il colore in testa
-  ui.next.style.background = '#' + COLORS[G.belt[0].color].hex.toString(16).padStart(6, '0');
+  if (!target || target.state !== 'parked') return false;
+  target.reserved++;
+  p.where = 'flight';
+  const seat = target.reserved - 1;
+  target.mesh.userData.badge.set(target.cap - target.reserved);
+  // percorso: dalla posizione sull'anello al cancello, poi dritti fino al veicolo e un salto a bordo
+  const start = p.mesh.position.clone();
+  start.y = 0;
+  const front = new THREE.Vector3(SLOT_X(target.slot), 0, SLOT_Z - SLOT_LEN / 2 - 0.1);
+  target.mesh.updateMatrixWorld(true);
+  const seatPos = seatWorld(target, seat, new THREE.Vector3());
+  const pts = [start, new THREE.Vector3(0, 0, GATE.z + 0.35), front, seatPos];
+  const lens = [0];
+  for (let i = 1; i < pts.length; i++) lens.push(lens[i - 1] + pts[i].distanceTo(pts[i - 1]));
+  G.flights.push({ p, v: target, seat, pts, lens, total: lens[lens.length - 1], d: 0 });
+  return true;
 }
 
 function seatWorld(v, index, out) {
@@ -633,6 +568,8 @@ function update(dt) {
         m.rotation.y = v.heading;
         m.userData.arrow.visible = false;
         m.userData.seats.visible = true;
+        m.userData.badge.sprite.visible = true;
+        m.userData.badge.set(v.cap - v.reserved);
         popVehicle(v);
         v.anim = null;
       }
@@ -682,36 +619,23 @@ function update(dt) {
     }
   }
 
-  // imbarco: il passeggero in testa sale sul veicolo parcheggiato da più tempo
-  // (e con posti liberi) del suo stesso colore
-  G.boardTimer -= dt;
-  if (G.phase === 'play' && G.belt.length && G.boardTimer <= 0) {
-    const p = G.belt[0];
-    if (p.s < 0.08) {
-      let target = null;
-      for (const v of G.slots) {
-        if (v && v.color === p.color && v.reserved < v.cap && (!target || v.seq < target.seq)) target = v;
-      }
-      if (target && target.state === 'parked') {
-        G.belt.shift();
-        target.reserved++;
-        G.flights.push({ p, v: target, seat: target.reserved - 1, t: 0, from: p.mesh.position.clone() });
-        G.boardTimer = 0.085;
-      }
-    }
-  }
-
-  // passeggeri in volo
+  // passeggeri in marcia verso il veicolo (in fila indiana) e salto a bordo
   for (let i = G.flights.length - 1; i >= 0; i--) {
     const f = G.flights[i];
-    f.t += dt / 0.34;
-    const t = Math.min(f.t, 1);
-    seatWorld(f.v, f.seat, tmp);
-    const e = t * t * (3 - 2 * t);
-    f.p.mesh.position.lerpVectors(f.from, tmp, e);
-    f.p.mesh.position.y += Math.sin(Math.PI * t) * 1.3;
-    f.p.mesh.scale.setScalar(1 - 0.6 * e);
-    if (f.t >= 1) {
+    f.d += RUN_SPEED * dt;
+    const d = Math.min(f.d, f.total);
+    let seg = 1;
+    while (seg < f.lens.length - 1 && f.lens[seg] < d) seg++;
+    const u = (d - f.lens[seg - 1]) / Math.max(f.lens[seg] - f.lens[seg - 1], 1e-6);
+    f.p.mesh.position.lerpVectors(f.pts[seg - 1], f.pts[seg], u);
+    if (seg === f.pts.length - 1) {
+      // ultimo tratto: salto sul veicolo
+      f.p.mesh.position.y += Math.sin(Math.PI * u) * 0.8;
+      f.p.mesh.scale.setScalar(1 - 0.55 * u);
+    } else {
+      f.p.mesh.position.y = Math.abs(Math.sin(f.d * 9)) * 0.07;
+    }
+    if (f.d >= f.total) {
       scene.remove(f.p.mesh);
       f.v.boarded++;
       f.v.mesh.userData.seatMeshes[f.seat].material = mats[f.v.color];
@@ -729,14 +653,16 @@ function update(dt) {
     vm.border.scale.set(k, 1, k);
     vm.fill.scale.set(k, 1, k);
   }
-  updateBeltPositions(dt);
+  G.belt.update(dt, { play: G.phase === 'play', tryBoard });
+  const nc = G.belt.nextColor();
+  ui.next.style.background = nc === null ? '#ccc' : '#' + COLORS[nc].hex.toString(16).padStart(6, '0');
   checkEnd(dt);
 }
 
 function checkEnd(dt) {
   if (G.phase !== 'play') return;
   // vittoria
-  if (!G.belt.length && !G.flights.length && G.vehicles.every((v) => v.state === 'leaving' || v.state === 'gone')) {
+  if (!G.belt.count() && !G.flights.length && G.vehicles.every((v) => v.state === 'leaving' || v.state === 'gone')) {
     G.phase = 'won';
     refreshBoosters();
     const gameRef = G;
@@ -745,11 +671,12 @@ function checkEnd(dt) {
     }, 500);
     return;
   }
-  // sconfitta: slot tutti occupati e nessun veicolo può accogliere il passeggero in testa
-  if (G.belt.length && !G.flights.length && slotsFull()) {
-    const front = G.belt[0].color;
-    const any = G.slots.some((v) => v && v.color === front && v.reserved < v.cap);
-    if (!any) {
+  // sconfitta: slot tutti occupati e nessun passeggero sull'anello può salire su un veicolo parcheggiato.
+  // Se l'anello ha ancora dei vuoti che i rami possono riempire, si aspetta.
+  if (G.belt.count() && !G.flights.length && slotsFull()) {
+    const any = G.belt.ringHasMatch((color) => G.slots.some((v) => v && v.color === color && v.reserved < v.cap));
+    const refilling = G.belt.ringHoles() > 0 && !G.belt.feedersEmpty();
+    if (!any && !refilling) {
       G.loseTimer += dt;
       if (G.loseTimer > 0.6) {
         G.phase = 'lost';
@@ -757,7 +684,7 @@ function checkEnd(dt) {
         const extras = [];
         if (G.boosters.shuffle > 0) extras.push({ label: '🎲 Usa Mescola', fn: () => resumeWith(useShuffle) });
         if (G.boosters.vip > 0 && !G.vipActive) extras.push({ label: '👑 Usa VIP', fn: () => resumeWith(useVip) });
-        showOverlay('Slot pieni!', 'Nessun veicolo parcheggiato può caricare il prossimo passeggero.', 'Riprova', () => startLevel(G.n), extras);
+        showOverlay('Slot pieni!', 'Sull\'anello non c\'è nessun passeggero che possa salire sui veicoli parcheggiati.', 'Riprova', () => startLevel(G.n), extras);
       }
       return;
     }
@@ -824,23 +751,17 @@ function currentState() {
 
 // Mescola: rimescola i passeggeri rimasti, in modo che il livello sia di nuovo risolvibile
 function useShuffle() {
-  if (G.boosters.shuffle <= 0 || G.belt.length < 2) return false;
+  if (G.boosters.shuffle <= 0 || G.belt.count() < 2) return false;
   const { parked, grid } = currentState();
   const rnd = mulberry32((Math.random() * 1e9) | 0);
   const order = computeRemovalOrder(grid, G.level.cols, G.level.rows, rnd);
   if (!order) return false;
   const parkedInit = parked.map((v) => ({ color: v.color, remaining: v.cap - v.reserved })).filter((e) => e.remaining > 0);
   const total = parkedInit.reduce((t, e) => t + e.remaining, 0) + order.reduce((t, v) => t + v.cap, 0);
-  if (total !== G.belt.length) return false;
-  const active = slotActive(0) ? TOTAL_SLOTS : SLOT_COUNT;
+  if (total !== G.belt.count()) return false;
+  const active = G.vipActive ? TOTAL_SLOTS : SLOT_COUNT;
   const slots = Math.max(parkedInit.length, active - 1);
-  const belt = designBelt(parkedInit, order, slots, rnd);
-  G.belt.forEach((p, i) => {
-    p.color = belt[i];
-    p.pulse = 0;
-    p.pulseDelay = Math.min(i, 40) * 0.018;
-    p.recolored = false;
-  });
+  G.belt.recolor(designBelt(parkedInit, order, slots, rnd));
   G.plan = order.map((v) => v.id);
   G.boosters.shuffle--;
   refreshBoosters();
@@ -854,7 +775,7 @@ function useArrange() {
   if (grid.length < 2) return false;
   const pr = {};
   for (const v of parked) pr[v.color] = (pr[v.color] || 0) + (v.cap - v.reserved);
-  const res = rearrange(grid, G.level.cols, G.level.rows, G.belt.map((p) => p.color), pr);
+  const res = rearrange(grid, G.level.cols, G.level.rows, G.belt.remaining().map((p) => p.color), pr);
   if (!res) return false;
   for (const r of res) {
     const v = G.vehicles[r.id];
@@ -903,9 +824,10 @@ function fitCamera() {
   const cols = G ? G.level.cols : 7;
   const rows = G ? G.level.rows : 9;
   let beltMinZ = GATE.z - 3, beltHalfW = 2;
-  if (track) {
-    beltMinZ = Math.min(...track.pts.map((p) => p.z)) - 1.0;
-    beltHalfW = Math.max(...track.pts.map((p) => Math.abs(p.x))) + 1.0;
+  if (G) {
+    const e = G.belt.extents();
+    beltMinZ = e.minZ - 0.9;
+    beltHalfW = e.halfW + 0.9;
   }
   const halfW = Math.max(cols / 2 + 1.3, 4.6, beltHalfW);
   const zBottom = GRID_TOP + rows + 1.2;
