@@ -19,8 +19,8 @@ import {
 // ---------------------------------------------------------------------------
 // Layout del mondo (unità = 1 cella della griglia)
 // ---------------------------------------------------------------------------
-const CELL = 0.8; // cella della griglia (più piccola della scala dei veicoli, come nel video)
-const GRID_SC = 0.8; // scala dei veicoli parcheggiati in griglia
+const CELL = 0.84; // cella della griglia (più piccola della scala dei veicoli, come nel video)
+const GRID_SC = 0.84; // scala dei veicoli parcheggiati in griglia
 const TOTAL_SLOTS = SLOT_COUNT + 1; // indice 0 = slot VIP (sbloccabile col booster), 1..5 = slot normali
 const RUN_SPEED = 6.5; // velocità dei passeggeri che corrono verso il veicolo
 const BOARD_INTERVAL = 0.05; // intervallo minimo tra due passeggeri che salgono
@@ -28,9 +28,9 @@ const BOOSTER_USES = 1; // usi di ogni booster per livello
 const DISPLAY_SLOTS = 9; // 6 giocabili (VIP + 5) e 3 bloccati con il "+", come nel gioco originale
 const SLOT_X = (i) => (i - (DISPLAY_SLOTS - 1) / 2) * 0.98;
 const SLOT_Z = -0.95;
-const SLOT_LEN = 1.9;
-const SLOT_W = 0.84;
-const PARK_SC = 0.62; // scala dei veicoli una volta nello slot
+const SLOT_LEN = 2.35;
+const SLOT_W = 0.88;
+const PARK_SC = 0.78; // scala dei veicoli una volta nello slot
 const ROAD_Z = 0.95; // corsia davanti agli slot
 const GRID_TOP = 2.7; // z del bordo superiore della griglia
 let paused = false;
@@ -142,25 +142,26 @@ const MAT_HEX = (color) => '#' + COLORS[color].hex.toString(16).padStart(6, '0')
 
 function makeBadge(hex) {
   const canvas = document.createElement('canvas');
-  canvas.width = 128; canvas.height = 64;
+  canvas.width = 256; canvas.height = 128;
   const ctx = canvas.getContext('2d');
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-  sprite.scale.set(0.95, 0.475, 1);
+  sprite.scale.set(1.3, 0.65, 1);
   sprite.renderOrder = 10;
   const set = (n) => {
-    ctx.clearRect(0, 0, 128, 64);
+    ctx.clearRect(0, 0, 256, 128);
     ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.roundRect(4, 4, 120, 56, 18); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(6, 6, 244, 116, 34); ctx.fill();
     ctx.fillStyle = hex;
-    ctx.beginPath(); ctx.roundRect(9, 9, 110, 46, 14); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(16, 16, 224, 96, 26); ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 38px "Trebuchet MS", sans-serif';
+    ctx.font = '900 84px "Trebuchet MS", "Arial Black", sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-    ctx.strokeText(String(n), 64, 34);
-    ctx.fillText(String(n), 64, 34);
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 12; ctx.strokeStyle = 'rgba(40,20,70,0.55)';
+    ctx.strokeText(String(n), 128, 68);
+    ctx.fillText(String(n), 128, 68);
     tex.needsUpdate = true;
   };
   return { sprite, set };
@@ -230,7 +231,7 @@ function makeVehicleMesh(v) {
 
   // contatore dei passeggeri ancora da caricare (come nel gioco originale)
   const badge = makeBadge(MAT_HEX(v.color));
-  badge.sprite.position.set(-(L / 2 + 0.62), 0.3, 0);
+  badge.sprite.position.set(-(L / 2 + 0.3), 0.3, 0);
   badge.sprite.visible = false;
   g.add(badge.sprite);
 
@@ -1016,7 +1017,7 @@ function fitCamera() {
   }
   // punti che devono restare nell'inquadratura: lobi dell'anello (a tutta larghezza), cima dei rami e piastra ruotata
   const gz = GRID_TOP + (rows * CELL) / 2;
-  const hw = (cols * CELL) / 2 + 0.6, hd = (rows * CELL) / 2 + 0.6;
+  const hw = (cols * CELL) / 2 + 0.4, hd = (rows * CELL) / 2 + 0.4;
   const corners = [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]].map(([x, z]) => gridToWorld(new THREE.Vector3(x, 0, gz + z)));
   const zBottom = Math.max(...corners.map((c) => c.z)) + 0.6;
   const zTop = Math.min(beltMinZ, GATE.z - 3);
