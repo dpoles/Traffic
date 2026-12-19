@@ -24,6 +24,7 @@ import {
   vehicleDir,
 } from './levelgen.js';
 import { solve, explainMove } from './solver.js';
+import { createConfetti } from './confetti.js';
 
 // ---------------------------------------------------------------------------
 // Layout del mondo (unità = 1 cella della griglia)
@@ -657,6 +658,10 @@ function toast(text) {
   toastT = setTimeout(() => ui.hint.classList.remove('show'), 2400);
 }
 
+// coriandoli di fine livello
+const confetti = createConfetti(document.getElementById('confetti'));
+const confettiColors = () => [...COLORS.map((c) => '#' + c.hex.toString(16).padStart(6, '0')), '#ffd24a', '#ffffff', '#ff4d6d'];
+
 // anello luminoso che indica il veicolo suggerito
 const hintRing = (() => {
   const c = document.createElement('canvas');
@@ -682,6 +687,7 @@ let G = null; // stato del livello corrente
 const tmp = new THREE.Vector3();
 
 function clearLevel() {
+  confetti.stop();
   if (!G) return;
   G.vehicles.forEach((v) => {
     if (!v.mesh) return;
@@ -703,6 +709,13 @@ function recount() {
     if (v.wild || v.state === 'leaving' || v.state === 'gone') continue;
     G.need[v.color] = (G.need[v.color] || 0) + Math.max(0, v.cap - v.reserved);
   }
+}
+
+// il livello successivo si prepara in anticipo, mentre si gioca: così «Avanti» parte subito
+let prefetchT = 0;
+function prefetchNext(n) {
+  clearTimeout(prefetchT);
+  prefetchT = setTimeout(() => { try { generateLevel(n + 1); } catch (e) { /* si genererà al momento */ } }, 2500);
 }
 
 function startLevel(n) {
@@ -782,6 +795,7 @@ function startLevel(n) {
   turret.g.visible = false;
   ui.level.textContent = 'Livello ' + n;
   paintDiff(G.diff);
+  prefetchNext(n);
   paintScore();
   paintCoins();
   const notes = [];
@@ -1240,13 +1254,15 @@ function checkEnd(dt) {
     refreshBoosters();
     const gameRef = G;
     const res = settleWin();
+    // festa: più coriandoli se il livello è perfetto (3 stelle) o è un record
+    confetti.start(confettiColors(), 1 + (res.perf - 1) * 0.35 + (res.record && !res.first ? 0.2 : 0));
     setTimeout(() => {
       unlockLevel(G.n + 1);
       if (G === gameRef) {
         sfx.coin();
         showOverlay('Livello completato!', winSummary(res), 'Avanti', () => startLevel(G.n + 1), [{ label: '🛒 Negozio', fn: openShop }], true);
       }
-    }, 500);
+    }, 1100);
     return;
   }
   // sconfitta: slot tutti occupati e nessun passeggero sull'anello può salire su un veicolo parcheggiato.
@@ -1503,11 +1519,11 @@ function useHint() {
   const nm = (c) => (COLORS[c] ? COLORS[c].name : '');
   let msg;
   if (why.plow) msg = 'La ruspa spazza via gli ostacoli e apre la strada';
-  else if (why.imm > 0) msg = why.full ? 'Si riempie subito: ' + why.imm + ' passeggeri salgono' : 'Carica subito ' + why.imm + ' passeggeri';
+  else if (why.imm > 0) msg = why.full ? 'Si riempie subito: ' + why.imm + (why.imm === 1 ? ' passeggero sale' : ' passeggeri salgono') : 'Carica subito ' + why.imm + (why.imm === 1 ? ' passeggero' : ' passeggeri');
   else {
     const best = why.unlocks.filter((u) => !u.wild).sort((a, b) => b.onRing - a.onRing)[0];
-    if (best && best.onRing > 0) msg = 'Spostalo: libera il veicolo ' + nm(best.color) + ' (' + best.onRing + ' passeggeri già sull\'anello)';
-    else if (why.unlocks.length) msg = 'Spostalo: apre la strada ai prossimi veicoli';
+    if (best && best.onRing > 0) msg = 'Muovilo: libera il veicolo ' + nm(best.color) + ' (' + best.onRing + (best.onRing === 1 ? ' passeggero già sull\'anello)' : ' passeggeri già sull\'anello)');
+    else if (why.unlocks.length) msg = 'Muovilo: apre la strada ai prossimi veicoli';
     else msg = 'Mossa sicura: i suoi passeggeri arriveranno presto';
   }
   if (r.status === 'unknown') msg = 'Mossa consigliata. ' + msg;
@@ -1916,6 +1932,8 @@ window.__game = {
   get inv() { return profile.inv; },
   refill: (n = 5) => { for (const k of BOOSTER_KEYS) profile.inv[k] = n; G && refreshBoosters(); },
   buy: buyBooster,
+  solve: () => solve(liveState(), { ms: 600 }),
+  confetti,
   boost: (name, arg) => ({ vip: useVip, shuffle: useShuffle, arrange: useArrange, turret: useTurret, hint: useHint })[name](arg),
   step: (dt, n = 1) => { for (let i = 0; i < n; i++) update(dt); },
 };

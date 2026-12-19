@@ -34,20 +34,28 @@ npm run build   # genera index.html da src/
 npm test        # verifica che ogni livello generato sia risolvibile
 ```
 
-- `src/levelgen.js` – logica pura: veicoli, griglia, generazione dei livelli. I livelli sono **sempre risolvibili**: la griglia è costruita al contrario (ogni veicolo inserito ha la via libera rispetto a quelli già presenti) e il nastro è generato simulando una soluzione con al massimo 3–4 slot.
+- `src/levelgen.js` – logica pura: veicoli, griglia, generazione dei livelli. I livelli sono **sempre risolvibili**: la griglia è costruita al contrario (ogni veicolo inserito ha la via libera rispetto a quelli già presenti) e il nastro (`designRingBelt`) è generato simulando la soluzione di progetto con le regole reali dell'anello.
+- `src/ringmodel.js`, `src/ringsim.js` – modello astratto (senza animazioni) del gioco reale: anello da 90 posti rifornito dai rami, slot, jolly. Servono a verificare i livelli, a stimarne la durata e a **misurarne la difficoltà** con giocatori simulati (a caso, d'istinto, ragionato).
+- `src/solver.js` – risolutore: dallo stato reale della partita cerca una sequenza di mosse che vince. Alimenta **Aiuto**, la verifica di **Disporre** e i test.
+- `src/confetti.js` – festa di coriandoli a fine livello (canvas 2D a tutto schermo).
 - `src/belt.js` – anello rotante, rami di alimentazione, vuoti, imbarco al cancello.
 - `src/main.js` – scena 3D, animazioni, input, regole di imbarco, vittoria/sconfitta.
 - `src/index.template.html` – HUD e stile.
 
 ## Da fare
 
-Slot extra sbloccabili con monete/pubblicità, ricompense per ottenere più booster, meta-gioco, suoni, taratura della difficoltà.
+Slot extra sbloccabili con monete/pubblicità, ricompense per ottenere più booster, meta-gioco.
 
 ## Livelli e difficoltà
 
 - I livelli sono illimitati e si scelgono toccando il titolo "Livello N" (sbloccati man mano; ogni 5 livelli ce n'è uno "duro", segnato con 🔥).
-- La difficoltà cresce a lungo: griglia fino a 9×9 (le celle restano grandi), fino a ~42 veicoli, 3→8 colori, capienze maggiori, più veicoli che si bloccano a vicenda e, dal livello ~25, una soluzione che usa tutti e 5 gli slot (nessun margine).
+- La difficoltà cresce a lungo ed è **misurata, non solo dichiarata**: griglia fino a 9×9, 3→9 colori, capienze maggiori, catene di veicoli bloccati sempre più profonde (pochi veicoli liberi all'inizio) e, soprattutto, un anello che si riempie dei colori dei veicoli ancora bloccati. Chi tocca il veicolo che carica più passeggeri vince quasi sempre nei livelli bassi e raramente in quelli alti, mentre chi ragiona sulle dipendenze (e sui colori già sull'anello) ce la fa: ai livelli Molto difficile ed Estremo bisogna trovare la sequenza giusta, perché i veicoli subito liberi non hanno quasi passeggeri sull'anello e quelli giusti vanno sbloccati prima, senza riempire tutti gli slot.
+- Il generatore (`generateLevel`) prova molti candidati e tiene quello che rispetta la difficoltà richiesta (`difficultyTarget`): vittorie massime di un giocatore «d'istinto» e minime di uno che ragiona. `npm test` stampa la tabella per fascia (circa: Facile 100% d'istinto, Difficile ~80-100%, Molto difficile ~35%, Estremo ~30%; a caso 100% → ~12%; ragionando sempre ~90-100%).
 - Veicoli: auto (2 celle: berlina, utilitaria, sportiva), furgone (3), corriera (4, dal livello 6) e camion (4, dal livello 10), questi ultimi molto capienti. I modelli sono in `src/vehicles.js`.
+
+## Fine livello
+
+Quando l'ultimo passeggero sale compare una **festa di coriandoli** (cannoni dagli angoli + pioggia dall'alto, colori dei passeggeri e oro), più ricca se il livello è perfetto (3 stelle) o è un record, e dopo circa un secondo la scheda con il riepilogo.
 
 ## Punteggio, monete e negozio
 
@@ -56,13 +64,12 @@ Slot extra sbloccabili con monete/pubblicità, ricompense per ottenere più boos
 - **Stelle prestazione** (1–3): completato, senza errori, senza bonus.
 - **Monete** 🪙: a livello superato `10 + 6×stelle difficoltà + 5×stelle prestazione (+15 se 🔥)`; metà se il livello era già stato superato; nulla se si perde. Si parte con 100 monete.
 - **Bonus accumulabili**: i booster non si rigenerano più a ogni livello ma sono un inventario (1 di ciascuno all'inizio, +1 in regalo ogni 3 livelli superati per la prima volta). Il numero è nel badge del pulsante; a zero compare «+» e il tocco apre il **negozio** (anche toccando le monete in alto): VIP 40, Disporre 30, Mescola 30, Torretta 60.
-- Dopo il livello ~16 i parametri "grossi" (griglia 9×9, 36 veicoli) sono al massimo, quindi la difficoltà continua a salire con più colori (fino a 9), catene di veicoli bloccati più lunghe, colori giusti più lontani sull'anello e capienze maggiori. Con un giocatore simulato che sceglie sempre il veicolo che carica più passeggeri, la vittoria passa da quasi sempre (livelli 1-4) a quasi mai (dal ~20).
 - **Ostacoli** (dal livello 5, fino a 8): coni, barili, casse e barriere occupano una cella per sempre; nessun veicolo ha il percorso di uscita su di essi (tranne il caso della ruspa, sotto). `src/obstacles.js`.
 - **Veicoli speciali** (non possono essere jolly):
   - 🚓 **Polizia** (auto, dal livello ~7; 2 dal ~24): con la sirena salta sopra al traffico, quindi si può toccare anche quando è bloccata da altri veicoli (non dagli ostacoli).
   - 🚜 **Ruspa** (furgone con lama gialla, dal livello ~10): passa sopra agli ostacoli e li spazza via. Il generatore sceglie un ostacolo "da ruspa" e almeno un veicolo che può uscire solo dopo che la ruspa l'ha tolto, e la soluzione di progetto lo prevede (`computeRemovalOrder` e i test conoscono la regola).
   - Disporre considera gli ostacoli sempre fissi (scelta prudente).
-- 💡 **Aiuto** (5° bonus, 15 monete, 3 all'inizio): evidenzia per 6 secondi il prossimo veicolo da toccare secondo l'ordine di uscita del livello (valido anche dopo Mescola e Disporre).
+- 💡 **Aiuto** (5° bonus, 15 monete, 3 all'inizio): **cerca davvero una sequenza vincente** dallo stato attuale (griglia, ostacoli, anello, rami, slot occupati) con `src/solver.js`, evidenzia il primo veicolo e spiega perché («carica subito 14 passeggeri», «muovilo: libera il veicolo blu, 14 passeggeri già sull'anello», «la ruspa apre la strada»). Se da lì non si può più vincere lo dice e non consuma il bonus.
 - Nessuna lastra sotto la griglia: i veicoli stanno sul piazzale con un'ombra morbida. Dettagli sui veicoli (targhe, maniglie, specchietti, prese d'aria, antenne, nervature del container, luci ambra, paraspruzzi): in `src/vehicles.js`.
 - Icone dei booster: modelli 3D (corona, frecce, dado, torretta) disegnati con three.js in `src/icons.js` e convertiti in immagini all'avvio.
 - Profilo (monete, punteggio, record, inventario) salvato nel browser (`localStorage`, chiave `trafficProfile`). Debug: `__game.profile`, `__game.refill(n)`.
@@ -75,6 +82,6 @@ Slot extra sbloccabili con monete/pubblicità, ricompense per ottenere più boos
 
 ## Veicoli jolly e Torretta
 
-- **Jolly** (dal livello 8): veicolo bianco con strisce arcobaleno e stella. Carica passeggeri di *qualunque* colore, ma solo quelli che non hanno un veicolo del loro colore a cui salire e solo se di quel colore ce ne sono più di quanti ne servano ai veicoli colorati: così nessun colore resta mai a corto di passeggeri. Il generatore (`designBelt`) prevede già i passeggeri "extra" destinati ai jolly e la soluzione di progetto resta verificata.
+- **Jolly** (dal livello 8): veicolo bianco con strisce arcobaleno e stella. Carica passeggeri di *qualunque* colore, ma solo quelli che non hanno un veicolo del loro colore a cui salire e solo se di quel colore ce ne sono più di quanti ne servano ai veicoli colorati: così nessun colore resta mai a corto di passeggeri. Il generatore (`designRingBelt`) prevede già i passeggeri "extra" destinati ai jolly e la soluzione di progetto resta verificata.
 - **Torretta** (quarto booster, un uso per livello): scegli un colore e la torretta, che spunta sull'isola al centro dell'anello, elimina tutti i passeggeri di quel colore ancora in coda. I posti che servivano a quel colore spariscono dai veicoli: quelli già parcheggiati ripartono, quelli ancora in griglia vanno comunque tolti (partono subito dallo slot). Se avanzano passeggeri destinati ai jolly, si riduce la capienza dei jolly.
 

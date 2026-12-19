@@ -568,12 +568,21 @@ export function tryGenerate(n, seed) {
 // subito) e minime di chi ragiona (considera anche quali veicoli libera). Ai livelli alti l'istinto non basta: bisogna trovare la sequenza.
 export function difficultyTarget(n) {
   const { stars, hard } = difficultyOf(n);
-  const greedy = [1, 0.99, 0.9, 0.45, 0.2][stars - 1] * (hard && stars > 2 ? 0.8 : 1);
+  const greedy = [1, 0.99, 0.85, 0.45, 0.2][stars - 1] * (hard && stars > 2 ? 0.8 : 1);
   const smart = stars >= 3 ? 0.45 : 0;
   return { greedy, smart };
 }
 
+const levelCache = new Map();
 export function generateLevel(n) {
+  if (levelCache.has(n)) return levelCache.get(n);
+  const lvl = generateLevelUncached(n);
+  if (levelCache.size > 60) levelCache.delete(levelCache.keys().next().value);
+  levelCache.set(n, lvl);
+  return lvl;
+}
+
+function generateLevelUncached(n) {
   let best = null, bestScore = Infinity, fallback = null;
   const cfg0 = levelConfig(n);
   const target = difficultyTarget(n);
@@ -601,7 +610,7 @@ export function generateLevel(n) {
     }
     const score = diff - lvl.vehicles.length * 0.01;
     if (score < bestScore) { best = lvl; bestScore = score; }
-    if (diff <= 0.03) break;
+    if (diff <= (target.greedy > 0.8 ? 0.1 : 0.03)) break;
     if (++tries >= (target.greedy < 0.6 ? 24 : 12)) break;
   }
   return best || fallback;
