@@ -1,5 +1,8 @@
 // Logica pura (nessuna dipendenza da three.js): colori, veicoli, generazione livelli.
 
+import { RING_CAP, boardStep } from './ringmodel.js';
+import { playPlan, planSeconds, measureFast } from './ringsim.js';
+
 export const COLORS = [
   { name: 'rosso', hex: 0xe5383b },
   { name: 'blu', hex: 0x3a86ff },
@@ -55,7 +58,7 @@ export function levelConfig(n) {
   const hard = n > 1 && n % 5 === 0;
   const kk = k + (hard ? 2 : 0); // i livelli duri pesano come due livelli più avanti
   const lin = (a, b, k0, k1) => a + (b - a) * Math.min(1, Math.max(0, (kk - k0) / (k1 - k0)));
-  return {
+  const cfg = {
     // griglia al massimo 9×9: i veicoli restano grandi come nel gioco originale e riempiono la larghezza dello schermo
     cols: Math.min(9, 5 + Math.floor(kk / 4)),
     rows: Math.min(9, 6 + Math.floor(kk / 4)),
@@ -66,21 +69,27 @@ export function levelConfig(n) {
     wildCount: kk >= 7 ? Math.min(3, 1 + Math.floor((kk - 7) / 14)) : 0,
     coachRatio: kk >= 5 ? lin(0.04, 0.2, 5, 60) : 0,
     truckRatio: kk >= 9 ? lin(0.03, 0.18, 9, 70) : 0,
-    capMul: Math.min(2.6, 0.8 + kk * 0.045),
-    // quota dei passeggeri che all'inizio sta sull'anello: più è bassa, più i colori giusti sono lontani
-    ringShare: Math.max(0.12, 0.55 - 0.016 * kk),
-    // quanti slot servono al minimo per la soluzione "di progetto": 3 nei primi livelli, 5 (nessun margine)
-    // dal livello ~25; più è alto, più il livello è severo
-    designSlots: Math.min(SLOT_COUNT, 3 + Math.floor(kk / 8)),
+    capMul: Math.min(1.7, 0.8 + kk * 0.03),
     // probabilità che un veicolo inserito debba bloccarne un altro: catene di dipendenze più lunghe
     blockBias: lin(0, 0.97, 3, 60),
+    // probabilità che il nuovo veicolo chiuda l'uscita di veicoli che ora sono liberi (e che ne chiuda due): pochi veicoli liberi all'inizio
+    closeBias: lin(0, 1, 4, 24),
+    closeDeep: lin(0, 0.8, 8, 36),
     // ostacoli fissi (coni, barili, casse, barriere) che occupano una cella per sempre: dal livello 5
     obstacles: kk >= 4 ? Math.min(8, 1 + Math.floor((kk - 4) / 5)) : 0,
     // veicoli speciali: la polizia salta il traffico (dal livello ~7), la ruspa spazza via gli ostacoli (dal ~10)
     policeCount: kk >= 6 ? (kk >= 24 ? 2 : 1) : 0,
     plowCount: kk >= 9 ? 1 : 0,
+    // quanto spesso il nastro mette sull'anello passeggeri che ancora non si possono servire (vedi designRingBelt)
+    trap: lin(0, 1, 3, 36),
+    // fasce di colore per profondità dei veicoli (1 = nessuna) e quota di colori "fuori fascia"
+    bands: kk >= 20 ? 4 : kk >= 9 ? 3 : kk >= 4 ? 2 : 1,
+    bandMix: Math.max(0, 0.4 - kk * 0.02),
+    // passeggeri "utili" che il nastro tiene sempre in circolo per i veicoli parcheggiati: ai livelli alti l'anello è quasi tutto zavorra
+    reserve: Math.round(lin(30, 10, 0, 44)),
     hard,
   };
+  return cfg;
 }
 
 // difficoltà "percepita" del livello: cresce con il numero del livello, i livelli ogni 5 pesano di più
@@ -141,57 +150,147 @@ export function isPathClear(v, occ, cols, rows) {
   return true;
 }
 
-// Costruisce una coda di passeggeri che ammette sicuramente una soluzione.
-// parkedInit: [{color, remaining}] già parcheggiati (in ordine di arrivo);
-// gridOrder: veicoli ancora in griglia, nell'ordine in cui possono uscire;
-// slots: massimo di veicoli parcheggiati contemporaneamente nella soluzione.
-// Regola di imbarco: il passeggero sale sul veicolo dello stesso colore parcheggiato
-// da più tempo che ha ancora posti liberi (first-fit).
-export function designBelt(parkedInit, gridOrder, slots, rnd) {
-  const parked = parkedInit.map((e) => ({ color: e.color, remaining: e.remaining, wild: !!e.wild }));
-  const palette = [...new Set([...parkedInit, ...gridOrder].filter((e) => !e.wild).map((e) => e.color))];
+// veicoli che si possono toccare ora (stessa regola del gioco: la polizia salta i veicoli, la ruspa spazza gli ostacoli)
+export function freeVehicles(left, obs, cols, rows) {
+  const occ = buildOccupancy(left, obs);
+  const occV = obs.length ? buildOccupancy(left) : occ;
+  const occO = obs.length ? buildOccupancy([], obs) : null;
+  return left.filter((v) => {
+    if (isPathClear(v, occ, cols, rows)) return true;
+    if (v.special === 'plow') return isPathClear(v, occV, cols, rows);
+    if (v.special === 'police') return occO ? isPathClear(v, occO, cols, rows) : true;
+    return false;
+  });
+}
+
+// Progetta il nastro con le regole REALI (anello da RING_CAP posti che si riempie dai rami, vedi ringmodel.js) in modo che
+// la soluzione di progetto (`order`) vinca sicuramente. Restituisce l'ordine di entrata dei passeggeri (i primi riempiono l'anello)
+// oppure null se per questa strategia non si trova una soluzione.
+//  - trap (0..1): quanto spesso si mettono sull'anello, prima del necessario, i passeggeri di veicoli ancora BLOCCATI in griglia
+//    (colori che nessun veicolo libero può caricare): chi gioca vede sull'anello colori che non può servire e deve capire quali
+//    veicoli parcheggiare per liberare quelli giusti. Con trap=0 il nastro è "comodo": arrivano solo i colori che servono.
+//  - opts.parked / opts.ringStart: stato di partenza (per Mescola): veicoli già parcheggiati e passeggeri già sull'anello.
+export function designRingBelt(order, cols, rows, obstacles, slots, rnd, opts = {}) {
+  const trap = opts.trap ?? 0;
+  const parkedInit = opts.parked || [];
+  const pool = {};
+  const need = {};
+  let wildSeats = 0;
+  const palette = new Set();
+  for (const e of parkedInit) {
+    if (e.wild) wildSeats += e.left;
+    else { pool[e.color] = (pool[e.color] || 0) + e.left; need[e.color] = (need[e.color] || 0) + e.left; palette.add(e.color); }
+  }
+  for (const v of order) {
+    if (v.wild) wildSeats += v.cap;
+    else { pool[v.color] = (pool[v.color] || 0) + v.cap; need[v.color] = (need[v.color] || 0) + v.cap; palette.add(v.color); }
+  }
+  const pal = [...palette];
+  if (!pal.length) return wildSeats ? null : [];
+  for (let i = 0; i < wildSeats; i++) { const c = pal[Math.floor(rnd() * pal.length)]; pool[c]++; }
+  const leftPool = { ...pool };
+  let leftTotal = Object.values(leftPool).reduce((a, b) => a + b, 0);
+  const s = { ring: {}, ringTotal: 0, avail: { ...pool }, need, parked: parkedInit.map((e) => ({ color: e.color, wild: !!e.wild, left: e.left })), slots };
   const belt = [];
-  belt.parkAt = []; // lunghezza della coda emessa al momento in cui ogni veicolo di gridOrder viene parcheggiato
-  let next = 0, guard = 0;
-  while (next < gridOrder.length || parked.length > 0) {
-    if (++guard > 100000) throw new Error('designBelt: nessuna soluzione');
-    const canPark = next < gridOrder.length && parked.length < slots;
-    // un veicolo jolly può caricare solo passeggeri il cui colore non ha un veicolo parcheggiato con posti liberi
-    const busy = new Set(parked.filter((e) => !e.wild).map((e) => e.color));
-    const free = palette.filter((c) => !busy.has(c));
-    const emitters = parked.filter((e) => !e.wild || free.length > 0);
-    const canEmit = emitters.length > 0;
-    const doPark = canPark && canEmit ? rnd() < 0.7 : canPark;
-    if (doPark) {
-      const g = gridOrder[next++];
-      belt.parkAt.push(belt.length);
-      parked.push({ color: g.wild ? WILD : g.color, remaining: g.cap, wild: !!g.wild });
-    } else if (!canEmit) {
-      throw new Error('designBelt: veicoli jolly senza colori disponibili');
-    } else {
-      // i jolly occupano uno slot finché non sono pieni: li si riempie volentieri
-      const wilds = emitters.filter((e) => e.wild);
-      const e0 = wilds.length && rnd() < 0.7 ? wilds[Math.floor(rnd() * wilds.length)] : emitters[Math.floor(rnd() * emitters.length)];
-      if (e0.wild) {
-        const k = rnd() < 0.5 ? e0.remaining : 1 + Math.floor(rnd() * e0.remaining);
-        for (let i = 0; i < k; i++) belt.push(free[Math.floor(rnd() * free.length)]);
-        e0.remaining -= k;
-        if (e0.remaining === 0) parked.splice(parked.indexOf(e0), 1);
-        continue;
-      }
-      const color = e0.color;
-      const total = parked.filter((e) => !e.wild && e.color === color).reduce((t, e) => t + e.remaining, 0);
-      const k = rnd() < 0.45 ? total : 1 + Math.floor(rnd() * total);
-      for (let i = 0; i < k; i++) {
-        const e = parked.find((x) => !x.wild && x.color === color);
-        belt.push(color);
-        e.remaining--;
-        if (e.remaining === 0) parked.splice(parked.indexOf(e), 1);
+  const total = leftTotal;
+  const ringStart = Math.min(opts.ringStart ?? RING_CAP, RING_CAP);
+  let i = 0;
+  let freeColors = new Set();
+  let blockedSeats = {};
+  let freeSeats = {};
+  const K = opts.reserve ?? 3;
+  const refreshFree = () => {
+    const left = order.slice(i);
+    const free = new Set(freeVehicles(left, obstacles, cols, rows));
+    freeColors = new Set();
+    blockedSeats = {};
+    freeSeats = {};
+    for (const v of left) {
+      if (v.wild) continue;
+      if (free.has(v)) { freeColors.add(v.color); freeSeats[v.color] = (freeSeats[v.color] || 0) + v.cap; }
+      else blockedSeats[v.color] = (blockedSeats[v.color] || 0) + v.cap;
+    }
+    for (const e of s.parked) if (!e.wild) freeColors.add(e.color);
+  };
+  const pickWeighted = (cands) => {
+    let t = 0;
+    for (const [, w] of cands) t += w;
+    let r = rnd() * t;
+    for (const [c, w] of cands) { r -= w; if (r <= 0) return c; }
+    return cands[cands.length - 1][0];
+  };
+  const inject = (c) => {
+    belt.push(c);
+    s.ring[c] = (s.ring[c] || 0) + 1;
+    s.ringTotal++;
+    leftPool[c]--;
+    leftTotal--;
+  };
+  const choose = () => {
+    // passeggeri che servono ai veicoli già parcheggiati e non ancora sull'anello
+    const seats = {};
+    let wildLeft = 0;
+    let carriers = 0;
+    for (const e of s.parked) {
+      if (e.wild) wildLeft += e.left;
+      else { seats[e.color] = (seats[e.color] || 0) + e.left; carriers += Math.min(e.left, s.ring[e.color] || 0); }
+    }
+    const needed = [];
+    for (const c in seats) {
+      const u = seats[c] - (s.ring[c] || 0);
+      if (u > 0 && leftPool[c] > 0) needed.push([+c, u]);
+    }
+    if (wildLeft > 0) {
+      for (const c of pal) {
+        const surplus = (s.avail[c] || 0) - (s.need[c] || 0) - (s.ring[c] || 0);
+        if (surplus > 0 && leftPool[c] > 0) needed.push([c, Math.min(surplus, wildLeft)]);
       }
     }
+    const initial = s.parked.length === 0 && s.ringTotal < RING_CAP && belt.length < RING_CAP;
+    const flowOK = initial || carriers >= K;
+    // 1) passeggeri "trappola": colori di veicoli ancora BLOCCATI in griglia (nessun veicolo libero li può caricare):
+    //    riempiono l'anello senza poter salire finché non si libera la strada giusta
+    if (trap > 0 && flowOK && rnd() < trap) {
+      const dead = [];
+      for (const c of pal) {
+        if (leftPool[c] <= 0) continue;
+        const score = (blockedSeats[c] || 0) - (s.ring[c] || 0);
+        if (score <= 0) continue;
+        dead.push([c, score * (freeSeats[c] ? 1 : 5)]);
+      }
+      if (dead.length) return pickWeighted(dead);
+    }
+    // 2) chi serve ai veicoli parcheggiati
+    if (needed.length) return pickWeighted(needed);
+    // 3) altrimenti i colori che servono ai veicoli liberi e, in ultimo, qualunque colore rimasto
+    const soon = [];
+    for (const c of pal) if (leftPool[c] > 0 && (freeSeats[c] || 0) - (s.ring[c] || 0) > 0) soon.push([c, freeSeats[c] - (s.ring[c] || 0)]);
+    if (soon.length) return pickWeighted(soon);
+    const any = pal.filter((c) => leftPool[c] > 0);
+    return any[Math.floor(rnd() * any.length)];
+  };
+  const settleDesign = (limit) => {
+    for (let guard = 0; guard < 100000; guard++) {
+      const m = boardStep(s);
+      let inj = 0;
+      while (s.ringTotal < Math.min(limit, RING_CAP) && leftTotal > 0) { inject(choose()); inj++; }
+      limit = RING_CAP;
+      if (!m && !inj) break;
+    }
+  };
+  refreshFree();
+  settleDesign(ringStart);
+  while (i < order.length) {
+    if (s.parked.length >= slots) return null;
+    const v = order[i++];
+    s.parked.push({ color: v.wild ? -1 : v.color, wild: !!v.wild, left: v.cap });
+    refreshFree();
+    settleDesign(RING_CAP);
   }
-  return belt;
+  boardStep(s);
+  return leftTotal === 0 && s.ringTotal === 0 && s.parked.length === 0 && belt.length === total ? belt : null;
 }
+
 
 // Un ordine di uscita valido per i veicoli rimasti (scelta casuale tra quelli liberi).
 export function computeRemovalOrder(vehicles, cols, rows, rnd = Math.random, obstacles = []) {
@@ -284,7 +383,7 @@ export function rearrange(vehicles, cols, rows, belt, parkedRemaining, rnd = Mat
   return null;
 }
 
-function tryGenerate(n, seed) {
+export function tryGenerate(n, seed) {
   const cfg = levelConfig(n);
   const rnd = mulberry32(seed);
   const { cols, rows } = cfg;
@@ -310,9 +409,11 @@ function tryGenerate(n, seed) {
   let plowDone = !gate;
   const plowAt = 2 + Math.floor(rnd() * 4); // la ruspa entra presto: finché la griglia è vuota è facile darle un percorso sull'ostacolo
   const crossesGate = (v) => pathCells(v, cols, rows).some(([cx, cy]) => cx + ',' + cy === gateKey);
+  let freeNow = []; // veicoli già inseriti che al momento hanno la strada libera: un nuovo veicolo che li chiude riduce le uscite
   const put = (v) => {
     placed.push(v);
     for (const [cx, cy] of vehicleCells(v)) { occ.set(cx + ',' + cy, v.id); pocc.set(cx + ',' + cy, v.id); }
+    freeNow = placed.filter((o) => isPathClear(o, pocc, cols, rows));
   };
   // inserisce la ruspa: furgone con il percorso di uscita che attraversa l'ostacolo da ruspa
   const placePlow = () => {
@@ -365,6 +466,13 @@ function tryGenerate(n, seed) {
       const blocks = placed.some((o) => pathCells(o, cols, rows).some(([cx, cy]) => mine.has(cx + ',' + cy)));
       if (!blocks) continue;
     }
+    // livelli alti: il nuovo veicolo deve chiudere l'uscita a veicoli che ora sono LIBERI (uno o due), così all'inizio
+    // restano pochi veicoli da toccare e la sequenza giusta va trovata ragionando sulle dipendenze
+    if (cfg.closeBias > 0 && placed.length > 3 && rnd() < cfg.closeBias) {
+      const mine = new Set(vehicleCells(v).map(([cx, cy]) => cx + ',' + cy));
+      const closed = freeNow.filter((o) => pathCells(o, cols, rows).some(([cx, cy]) => mine.has(cx + ',' + cy))).length;
+      if (closed < (rnd() < cfg.closeDeep ? 2 : 1)) continue;
+    }
     put(v);
   }
   if (!plowDone && !placePlow()) return null;
@@ -412,93 +520,89 @@ function tryGenerate(n, seed) {
   };
   pick('car', cfg.policeCount, 'police');
 
-  // Colori: distribuzione bilanciata
+  // Colori. Livelli bassi: distribuzione bilanciata a caso. Livelli alti: i colori seguono la "profondità" del veicolo
+  // (quante mosse servono prima che possa uscire): i veicoli subito liberi hanno colori diversi da quelli che si sbloccano dopo.
+  // Così l'anello si riempie dei colori dei veicoli ancora bloccati e chi gioca deve capire quali veicoli liberi spostare
+  // (anche senza poterli riempire subito) per sbloccare quelli giusti.
   const normal = placed.filter((v) => !v.wild);
-  const palette = [];
-  for (let i = 0; i < normal.length; i++) palette.push(i % cfg.colors);
-  for (let i = palette.length - 1; i > 0; i--) {
-    const j = Math.floor(rnd() * (i + 1));
-    [palette[i], palette[j]] = [palette[j], palette[i]];
+  const depth = new Map();
+  for (const id of order) {
+    const u = placed[id];
+    const mine = new Set(pathCells(u, cols, rows).map(([cx, cy]) => cx + ',' + cy));
+    let d = -1;
+    for (const w of placed) {
+      if (w === u || !vehicleCells(w).some(([cx, cy]) => mine.has(cx + ',' + cy))) continue;
+      d = Math.max(d, depth.get(w.id) ?? 0);
+    }
+    depth.set(u.id, d + 1);
   }
-  normal.forEach((v, i) => (v.color = palette[i]));
+  const bands = cfg.bands;
+  const shuffled = Array.from({ length: cfg.colors }, (_, i) => i);
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  const groups = Array.from({ length: bands }, () => []);
+  shuffled.forEach((c, i) => groups[i % bands].push(c));
+  const cnt = new Array(cfg.colors).fill(0);
+  for (const v of normal) {
+    const g = groups[Math.min(depth.get(v.id), bands - 1)];
+    const cand = rnd() < cfg.bandMix ? shuffled : g;
+    // il colore meno usato tra i candidati (a parità, a caso): distribuzione bilanciata
+    let best = [], lo = Infinity;
+    for (const c of cand) { if (cnt[c] < lo) { lo = cnt[c]; best = [c]; } else if (cnt[c] === lo) best.push(c); }
+    v.color = best[Math.floor(rnd() * best.length)];
+    cnt[v.color]++;
+  }
 
   // Costruzione del nastro simulando la soluzione di progetto
-  let belt;
-  try {
-    belt = designBelt([], order.map((id) => placed[id]), cfg.designSlots, rnd);
-  } catch (e) {
-    return null;
-  }
+  const belt = designRingBelt(order.map((id) => placed[id]), cols, rows, obstacles, SLOT_COUNT, rnd, { trap: cfg.trap, reserve: cfg.reserve });
+  if (!belt) return null;
 
   // veicoli che escono solo dopo che la ruspa ha spazzato via l'ostacolo: danno senso alla ruspa
   const gated = gate ? placed.filter((v) => v.special !== 'plow' && crossesGate(v) && order.indexOf(v.id) > order.indexOf(placed.find((q) => q.special === 'plow').id)).length : 0;
-  return { n, seed, cols, rows, vehicles: placed, obstacles, gated, order, belt, designSlots: cfg.designSlots, ringShare: cfg.ringShare, targetVehicles: cfg.vehicles };
+  return { n, seed, cols, rows, vehicles: placed, obstacles, gated, order, belt, ringShare: 1, targetVehicles: cfg.vehicles };
+}
+
+// Difficoltà MISURATA richiesta a un livello: vittorie massime di chi gioca "d'istinto" (tocca il veicolo che carica più passeggeri
+// subito) e minime di chi ragiona (considera anche quali veicoli libera). Ai livelli alti l'istinto non basta: bisogna trovare la sequenza.
+export function difficultyTarget(n) {
+  const { stars, hard } = difficultyOf(n);
+  const greedy = [1, 0.99, 0.9, 0.45, 0.2][stars - 1] * (hard && stars > 2 ? 0.8 : 1);
+  const smart = stars >= 3 ? 0.45 : 0;
+  return { greedy, smart };
 }
 
 export function generateLevel(n) {
-  let best = null;
+  let best = null, bestScore = Infinity, fallback = null;
   const cfg0 = levelConfig(n);
-  for (let i = 0; i < 60; i++) {
+  const target = difficultyTarget(n);
+  const check = target.greedy < 1 || target.smart > 0;
+  let tries = 0;
+  for (let i = 0; i < 160; i++) {
     const lvl = tryGenerate(n, n * 7919 + i * 104729 + 17);
     if (!lvl) continue;
-    if (!simulateDesignSolution(lvl, lvl.designSlots)) continue;
-    // preferenza ai livelli con più veicoli e, se c'è la ruspa, con almeno un veicolo che aspetta che spazzi la strada
-    const score = (l) => l.vehicles.length + (l.gated > 0 ? 4 : 0);
-    if (!best || score(lvl) > score(best)) best = lvl;
-    if (lvl.vehicles.length >= lvl.targetVehicles && (lvl.gated > 0 || !lvl.obstacles.length || cfg0.plowCount === 0)) break;
+    if (!playPlan(lvl)) continue;
+    // la ruspa deve avere un senso: almeno un veicolo aspetta che spazzi la strada
+    const gatedOk = lvl.gated > 0 || !lvl.obstacles.length || cfg0.plowCount === 0;
+    // durata stimata (giri dell'anello): i livelli non devono trascinarsi per minuti
+    const okShape = lvl.vehicles.length >= Math.min(lvl.targetVehicles * 0.6, 20) && planSeconds(lvl) <= 600;
+    if (!gatedOk || !okShape) {
+      if (!fallback || (gatedOk && lvl.vehicles.length > fallback.vehicles.length)) fallback = lvl;
+      continue;
+    }
+    let diff = 0;
+    if (check) {
+      const m = measureFast(lvl, mulberry32, 20, n * 31 + i, target.greedy);
+      if (m.skipped) { m.smart = 1; }
+      lvl.measured = m;
+      // quanto si discosta dal bersaglio: troppo facile per l'istinto, o troppo difficile anche per chi ragiona
+      diff = Math.max(0, m.greedy - target.greedy) + Math.max(0, target.smart - m.smart) * 2;
+    }
+    const score = diff - lvl.vehicles.length * 0.01;
+    if (score < bestScore) { best = lvl; bestScore = score; }
+    if (diff <= 0.03) break;
+    if (++tries >= (target.greedy < 0.6 ? 24 : 12)) break;
   }
-  return best;
-}
-
-// Simulazione "istantanea" (senza animazioni) dell'imbarco, con le stesse regole del gioco:
-//  - un passeggero sale sul veicolo parcheggiato da più tempo del suo colore che ha posti liberi;
-//  - altrimenti, su un veicolo jolly parcheggiato, ma solo se di quel colore ci sono più passeggeri
-//    di quanti ne servano ai veicoli colorati (gli "extra" destinati ai jolly).
-export function makeSim(belt, parkedInit, gridOrder) {
-  const parked = parkedInit.map((e) => ({ color: e.color, remaining: e.remaining, wild: !!e.wild }));
-  const avail = {}, need = {};
-  for (const c of belt) avail[c] = (avail[c] || 0) + 1;
-  for (const e of parked) if (!e.wild) need[e.color] = (need[e.color] || 0) + e.remaining;
-  for (const v of gridOrder) if (!v.wild) need[v.color] = (need[v.color] || 0) + v.cap;
-  const sim = {
-    head: 0,
-    parked,
-    park(v) { parked.push({ color: v.wild ? WILD : v.color, remaining: v.cap, wild: !!v.wild }); },
-    // fa salire i passeggeri in testa alla coda (al massimo fino all'indice `limit`)
-    board(limit = Infinity) {
-      for (;;) {
-        if (sim.head >= belt.length || sim.head >= limit) return;
-        const c = belt[sim.head];
-        let e = parked.find((x) => !x.wild && x.color === c && x.remaining > 0);
-        if (e) need[c]--;
-        else if ((avail[c] || 0) - (need[c] || 0) > 0) e = parked.find((x) => x.wild && x.remaining > 0);
-        if (!e) return;
-        avail[c]--;
-        e.remaining--;
-        sim.head++;
-        if (e.remaining === 0) parked.splice(parked.indexOf(e), 1);
-      }
-    },
-  };
-  return sim;
-}
-
-// Verifica che l'ordine dato vinca con `slots` slot. Se il nastro viene da designBelt (belt.parkAt)
-// i veicoli sono parcheggiati negli stessi istanti del progetto; altrimenti il più tardi possibile.
-export function simulateBelt(belt, parkedInit, gridOrder, slots) {
-  const sim = makeSim(belt, parkedInit, gridOrder);
-  const at = belt.parkAt;
-  for (let i = 0; i < gridOrder.length; i++) {
-    const limit = at ? at[i] : Infinity;
-    sim.board(limit);
-    if (at && sim.head < limit) return false;
-    if (sim.parked.length >= slots) return false;
-    sim.park(gridOrder[i]);
-  }
-  sim.board();
-  return sim.head === belt.length && sim.parked.length === 0;
-}
-
-export function simulateDesignSolution(level, slots = SLOT_COUNT) {
-  return simulateBelt(level.belt, [], level.order.map((id) => level.vehicles[id]), slots);
+  return best || fallback;
 }

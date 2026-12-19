@@ -10,7 +10,7 @@ import {
   COLORS,
   SLOT_COUNT,
   generateLevel,
-  designBelt,
+  designRingBelt,
   computeRemovalOrder,
   rearrange,
   difficultyOf,
@@ -23,6 +23,7 @@ import {
   vehicleCells,
   vehicleDir,
 } from './levelgen.js';
+import { solve, explainMove } from './solver.js';
 
 // ---------------------------------------------------------------------------
 // Layout del mondo (unità = 1 cella della griglia)
@@ -765,7 +766,6 @@ function startLevel(n) {
     turretT: 0,
     turretFx: null,
     aiming: false,
-    plan: lvl.order.slice(),
     arrangeT: 0,
     belt,
     flights: [],
@@ -1252,7 +1252,9 @@ function checkEnd(dt) {
   // sconfitta: slot tutti occupati e nessun passeggero sull'anello può salire su un veicolo parcheggiato.
   // Se l'anello ha ancora dei vuoti che i rami possono riempire, si aspetta.
   if (G.belt.count() && !G.flights.length && !(G.turretT > 0) && slotsFull()) {
-    const any = G.belt.ringHasMatch((color) => G.slots.some((v) => v && v.color === color && v.reserved < v.cap));
+    // un jolly parcheggiato con posti liberi può caricare i passeggeri "extra" di un colore (vedi tryBoard)
+    const wildSeat = G.slots.some((v) => v && v.wild && v.reserved < v.cap);
+    const any = G.belt.ringHasMatch((color) => G.slots.some((v) => v && !v.wild && v.color === color && v.reserved < v.cap) || (wildSeat && G.avail[color] - (G.need[color] || 0) > 0));
     const refilling = G.belt.ringHoles() > 0 && !G.belt.feedersEmpty();
     if (!any && !refilling) {
       G.loseTimer += dt;
@@ -1468,40 +1470,78 @@ function currentState() {
 
 const aliveObstacles = () => G.obstacles.filter((o) => !o.dead && o.killAt === undefined);
 
-// Aiuto: evidenzia il prossimo veicolo da toccare secondo l'ordine di uscita calcolato per il livello
+// stato reale della partita nel formato del risolutore (src/solver.js): griglia, ostacoli, anello, rami e slot
+function liveState() {
+  const { parked, grid } = currentState();
+  const people = G.belt.remaining().filter((p) => !p.doomed);
+  return {
+    cols: G.level.cols,
+    rows: G.level.rows,
+    vehicles: grid.map((v) => ({ id: v.id, type: v.type, len: v.len, cap: v.cap, color: v.color, wild: !!v.wild, special: v.special, x: v.x, y: v.y, horiz: v.horiz, dir: v.dir })),
+    obstacles: aliveObstacles().map((o) => ({ x: o.x, y: o.y })),
+    ring: people.filter((p) => p.where === 'ring').map((p) => p.color),
+    queue: people.filter((p) => p.where !== 'ring').map((p) => p.color),
+    parked: parked.map((v) => ({ color: v.wild ? WILD : v.color, wild: !!v.wild, left: Math.max(0, v.cap - v.reserved) })).filter((e) => e.left > 0),
+    slots: G.vipActive ? TOTAL_SLOTS : SLOT_COUNT,
+  };
+}
+
+// Aiuto: cerca davvero una sequenza vincente dallo stato attuale (anello, rami, slot, dipendenze della griglia)
+// ed evidenzia la prima mossa, spiegando perché
 function useHint() {
   if (!G || G.phase !== 'play' || G.boosters.hint <= 0 || G.arrangeT > 0) return false;
-  const v = G.plan.map((id) => G.vehicles[id]).find((q) => q.state === 'grid');
-  if (!v) return false;
+  if (!G.vehicles.some((v) => v.state === 'grid')) return false;
   if (freeSlot() < 0) { toast('Slot pieni: aspetta che parta un veicolo'); return false; }
+  const st = liveState();
+  const r = solve(st, { ms: 350 });
+  if (r.status === 'lost') {
+    toast('Da qui non si vince più: prova Mescola o Disporre');
+    return false;
+  }
+  if (r.first == null) { toast('Nessuna mossa utile adesso'); return false; }
+  const why = explainMove(st, r.first);
+  const nm = (c) => (COLORS[c] ? COLORS[c].name : '');
+  let msg;
+  if (why.plow) msg = 'La ruspa spazza via gli ostacoli e apre la strada';
+  else if (why.imm > 0) msg = why.full ? 'Si riempie subito: ' + why.imm + ' passeggeri salgono' : 'Carica subito ' + why.imm + ' passeggeri';
+  else {
+    const best = why.unlocks.filter((u) => !u.wild).sort((a, b) => b.onRing - a.onRing)[0];
+    if (best && best.onRing > 0) msg = 'Spostalo: libera il veicolo ' + nm(best.color) + ' (' + best.onRing + ' passeggeri già sull\'anello)';
+    else if (why.unlocks.length) msg = 'Spostalo: apre la strada ai prossimi veicoli';
+    else msg = 'Mossa sicura: i suoi passeggeri arriveranno presto';
+  }
+  if (r.status === 'unknown') msg = 'Mossa consigliata. ' + msg;
   G.boosters.hint--;
   G.used++;
-  G.hintId = v.id;
-  G.hintT = 6;
+  G.hintId = r.first;
+  G.hintT = 8;
   sfx.hint();
-  toast('Tocca il veicolo evidenziato');
+  toast(msg);
   refreshBoosters();
   return true;
 }
 
-// Mescola: rimescola i passeggeri rimasti, in modo che il livello sia di nuovo risolvibile
+// Mescola: rimescola i passeggeri rimasti (con le regole reali dell'anello), in modo che il livello sia di nuovo risolvibile
 function useShuffle() {
   if (G.boosters.shuffle <= 0 || G.belt.count() < 2) return false;
+  const st = liveState();
   const { parked, grid } = currentState();
   const rnd = mulberry32((Math.random() * 1e9) | 0);
-  const order = computeRemovalOrder(grid, G.level.cols, G.level.rows, rnd, aliveObstacles());
-  if (!order) return false;
-  const parkedInit = parked.map((v) => ({ color: v.wild ? WILD : v.color, remaining: v.cap - v.reserved, wild: !!v.wild })).filter((e) => e.remaining > 0);
-  const total = parkedInit.reduce((t, e) => t + e.remaining, 0) + order.reduce((t, v) => t + v.cap, 0);
-  if (total !== G.belt.count()) return false;
-  const active = G.vipActive ? TOTAL_SLOTS : SLOT_COUNT;
-  const slots = Math.max(parkedInit.length, active - 1);
-  let nb;
-  try { nb = designBelt(parkedInit, order, slots, rnd); } catch (e) { return false; }
+  const parkedInit = st.parked;
+  const active = st.slots;
+  const slots = Math.max(parkedInit.length + 1, active - 1);
+  let nb = null;
+  for (let attempt = 0; attempt < 12 && !nb; attempt++) {
+    const order = computeRemovalOrder(grid, G.level.cols, G.level.rows, rnd, aliveObstacles());
+    if (!order) return false;
+    const total = parkedInit.reduce((t, e) => t + e.left, 0) + order.reduce((t, v) => t + v.cap, 0);
+    if (total !== G.belt.count()) return false;
+    nb = designRingBelt(order, G.level.cols, G.level.rows, aliveObstacles(), Math.min(active, slots), rnd, { parked: parkedInit, ringStart: st.ring.length, trap: 0, reserve: 8 });
+  }
+  if (!nb) return false;
   G.belt.recolor(nb);
   recount();
   sfx.shuffle();
-  G.plan = order.map((v) => v.id);
   G.boosters.shuffle--;
   G.used++;
   refreshBoosters();
@@ -1515,8 +1555,21 @@ function useArrange() {
   if (grid.length < 2) return false;
   const pr = {};
   for (const v of parked) if (!v.wild) pr[v.color] = (pr[v.color] || 0) + (v.cap - v.reserved);
-  const res = rearrange(grid, G.level.cols, G.level.rows, G.belt.remaining().map((p) => p.color), pr, Math.random, aliveObstacles());
-  if (!res) return false;
+  // più disposizioni possibili: si tiene la prima da cui, secondo il risolutore, si può ancora vincere
+  const base = liveState();
+  const colors = G.belt.remaining().map((p) => p.color);
+  let res = null, fallback = null;
+  for (let attempt = 0; attempt < 8 && !res; attempt++) {
+    const cand = rearrange(grid, G.level.cols, G.level.rows, colors, pr, Math.random, aliveObstacles());
+    if (!cand) continue;
+    const by = new Map(cand.map((r) => [r.id, r]));
+    const st = { ...base, vehicles: base.vehicles.map((v) => ({ ...v, ...by.get(v.id) })) };
+    const sol = solve(st, { ms: 100 });
+    if (sol.status === 'win') res = cand;
+    else if (sol.status === 'unknown' && !fallback) fallback = cand;
+  }
+  res = res || fallback;
+  if (!res) { toast('Non trovo una disposizione che aiuti'); return false; }
   for (const r of res) {
     const v = G.vehicles[r.id];
     Object.assign(v, { x: r.x, y: r.y, horiz: r.horiz, dir: r.dir });
@@ -1540,7 +1593,6 @@ function useArrange() {
     v.mesh.userData.arrow.material = arrowMat;
   }
   G.occ = buildOccupancy(G.vehicles.filter((v) => v.state === 'grid'), aliveObstacles());
-  G.plan = res.map((r) => r.id).reverse(); // l'ordine di uscita è l'inverso dell'inserimento
   G.hintT = 0;
   G.arrangeT = 0.95;
   sfx.arrange();
