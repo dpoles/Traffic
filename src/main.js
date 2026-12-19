@@ -45,7 +45,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xf0c9d6);
-const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0xb9b6d6, 1.25));
 const sun = new THREE.DirectionalLight(0xffffff, 1.9);
@@ -164,11 +164,11 @@ function makeVehicleMesh(v) {
   let topY;
 
   if (isBus) {
-    const bodyH = 0.85;
+    const bodyH = 0.95;
     const body = new THREE.Mesh(new RoundedBoxGeometry(L, bodyH, W, 4, 0.14), mat);
     body.position.y = wheelY + bodyH / 2 - 0.02;
     g.add(body);
-    const win = new THREE.Mesh(new RoundedBoxGeometry(L * 0.74, 0.26, W + 0.03, 3, 0.06), glassMat);
+    const win = new THREE.Mesh(new RoundedBoxGeometry(L * 0.74, 0.32, W + 0.03, 3, 0.06), glassMat);
     win.position.set(-L * 0.06, wheelY + bodyH * 0.72, 0);
     g.add(win);
     const wind = new THREE.Mesh(new RoundedBoxGeometry(0.06, 0.24, W * 0.78, 2, 0.02), glassMat);
@@ -176,17 +176,17 @@ function makeVehicleMesh(v) {
     g.add(wind);
     topY = wheelY + bodyH - 0.02;
   } else {
-    const bodyH = 0.5;
+    const bodyH = 0.62;
     const body = new THREE.Mesh(new RoundedBoxGeometry(L, bodyH, W, 4, 0.12), mat);
     body.position.y = wheelY + bodyH / 2 - 0.02;
     g.add(body);
-    const cab = new THREE.Mesh(new RoundedBoxGeometry(L * 0.52, 0.38, W * 0.86, 4, 0.12), mat);
-    cab.position.set(-L * 0.06, wheelY + bodyH + 0.14, 0);
+    const cab = new THREE.Mesh(new RoundedBoxGeometry(L * 0.52, 0.46, W * 0.86, 4, 0.14), mat);
+    cab.position.set(-L * 0.06, wheelY + bodyH + 0.17, 0);
     g.add(cab);
-    const win = new THREE.Mesh(new RoundedBoxGeometry(L * 0.46, 0.22, W * 0.9, 3, 0.05), glassMat);
-    win.position.set(-L * 0.06, wheelY + bodyH + 0.17, 0);
+    const win = new THREE.Mesh(new RoundedBoxGeometry(L * 0.46, 0.27, W * 0.9, 3, 0.05), glassMat);
+    win.position.set(-L * 0.06, wheelY + bodyH + 0.2, 0);
     g.add(win);
-    topY = wheelY + bodyH + 0.33;
+    topY = wheelY + bodyH + 0.4;
   }
   // ruote e fari
   for (const sx of [-0.3, 0.3]) {
@@ -375,9 +375,14 @@ function buildBoard(cols, rows) {
   boardGroup = new THREE.Group();
   const w = cols * CELL, d = rows * CELL;
   const zc = GRID_TOP + d / 2;
-  const base = addPlane(w + 1.0, d + 1.0, 0, zc, 0xe4e6f7, 0.004, true, 0.45);
-  scene.remove(base);
+  // piastra con spessore (si vede il bordo laterale, come nel gioco originale)
+  const base = new THREE.Mesh(new RoundedBoxGeometry(w + 1.0, 0.5, d + 1.0, 4, 0.2), std(0xe4e6f7, { roughness: 0.8 }));
+  base.position.set(0, -0.25 + 0.004, zc);
+  base.receiveShadow = true;
   boardGroup.add(base);
+  const rim = new THREE.Mesh(new RoundedBoxGeometry(w + 1.2, 0.2, d + 1.2, 4, 0.2), std(0xc3c6e4, { roughness: 0.8 }));
+  rim.position.set(0, -0.35, zc);
+  boardGroup.add(rim);
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       if ((r + c) % 2) continue;
@@ -966,9 +971,9 @@ ui.pause.addEventListener('click', () => { paused = !paused; ui.pause.classList.
 // ---------------------------------------------------------------------------
 // Camera
 // ---------------------------------------------------------------------------
-// Camera quasi verticale, inclinata "oltre" la verticale come nel gioco originale:
-// il lato alto dello schermo è più vicino all'obiettivo (più grande), quello basso più lontano.
-const TILT = (11 * Math.PI) / 180;
+// Camera dal basso (come nel gioco originale): vista quasi dall'alto, inclinata in avanti,
+// così si vedono le fiancate dei veicoli rivolte verso il giocatore e la parte alta è più lontana.
+const TILT = (-14 * Math.PI) / 180;
 
 function fitCamera() {
   const w = canvas.clientWidth || window.innerWidth;

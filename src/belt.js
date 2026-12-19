@@ -23,10 +23,6 @@ const INJECT_LEAD = 0.35; // l'innesto parte poco prima che la riga passi davant
 const INJECT_TIME = 0.55; // durata del salto dal ramo all'anello (s)
 const INJECT_STAGGER = 0.09; // ritardo tra un omino e il successivo
 const GATE_WINDOW = 1.0; // tratto prima del cancello in cui si può salire
-const A_RATIO = 1.5; // rapporto tra semiassi dell'ellisse
-const DENT = 1.1; // quanto il lato superiore dell'anello si incava (forma a cuore)
-const DENT_WIDTH = 0.7;
-const EAR = 0.62; // distanza angolare (rad) dal centro in alto a cui entrano i rami
 
 const laneWidth = (cols) => cols * COL_GAP + 0.5;
 const minPerimeter = (cols) => 6.5 + 2.5 * cols;
@@ -37,7 +33,7 @@ export function planRing(total, share = 0.4) {
   // 4 colonne come nel gioco originale; la lunghezza dell'anello dipende da quanti omini ci stanno sopra
   const cols = 3;
   const ringTarget = Math.min(total, Math.max(Math.round(total * share), 40));
-  const rows = Math.min(46, Math.max(42, Math.ceil(ringTarget / cols)));
+  const rows = Math.min(52, Math.max(46, Math.ceil(ringTarget / cols)));
   const P = rows * ROW_GAP;
   const N = rows;
   return { cols, N, P, fill: Math.min(total, N * cols, Math.max(ringTarget, 0)) };
@@ -95,32 +91,32 @@ export class Belt {
     this.N = N;
     this.laneW = laneWidth(cols);
 
-    // curva a "cuore": ellisse con il lato superiore incavato, perimetro P,
-    // partenza in basso (cancello) e senso di marcia verso sinistra
-    const STEPS = 720;
-    const sample = (b) => {
-      const a = A_RATIO * b;
-      const pts = [];
-      const lens = [0];
-      for (let i = 0; i <= STEPS; i++) {
-        const phi = (i / STEPS) * Math.PI * 2;
-        const dent = DENT * b * Math.exp(-(((phi - Math.PI) / DENT_WIDTH) ** 2));
-        pts.push(new THREE.Vector3(-a * Math.sin(phi), 0, b * Math.cos(phi) + dent));
-        if (i) lens.push(lens[i - 1] + pts[i].distanceTo(pts[i - 1]));
-      }
-      return { pts, lens, a };
-    };
-    const unit = sample(1);
-    const b = P / unit.lens[unit.lens.length - 1];
-    const ell = sample(b);
-    const cz = this.gateZ - b;
-    ell.pts.forEach((p) => (p.z += cz));
-    this.ring = { pts: ell.pts, lens: ell.lens, a: ell.a, b, cz };
-    this.P = ell.lens[ell.lens.length - 1];
+    // curva a "cuore": due lobi in alto (da cui partono i rami), incavo al centro e punta
+    // in basso sul cancello. Spline chiusa, scalata al perimetro P; il giro parte dal
+    // cancello e va verso sinistra.
+    const half = [[0, 0], [-1.7, 0.75], [-3.0, 1.9], [-3.6, 3.3], [-3.1, 4.7], [-1.9, 4.9], [-0.9, 4.0], [0, 3.6]];
+    const base = half.slice();
+    for (let i = half.length - 2; i >= 1; i--) base.push([-half[i][0], half[i][1]]);
+    const curve = new THREE.CatmullRomCurve3(base.map(([x, y]) => new THREE.Vector3(x, y, 0)), true, 'centripetal');
+    const spaced = curve.getSpacedPoints(720);
+    let L0 = 0;
+    for (let i = 1; i < spaced.length; i++) L0 += spaced[i].distanceTo(spaced[i - 1]);
+    const k0 = P / L0;
+    const pts = spaced.map((q) => new THREE.Vector3(q.x * k0, 0, this.gateZ - q.y * k0));
+    pts[pts.length - 1].copy(pts[0]);
+    const lens = [0];
+    for (let i = 1; i < pts.length; i++) lens.push(lens[i - 1] + pts[i].distanceTo(pts[i - 1]));
+    this.ring = { pts, lens };
+    this.P = lens[lens.length - 1];
     this.delta = this.P / N;
-    const sAt = (phi) => ell.lens[Math.round((phi / (Math.PI * 2)) * STEPS)];
-    this.sA = sAt(Math.PI - EAR);
-    this.sB = sAt(Math.PI + EAR);
+    // i rami partono dalla cima dei due lobi (prima il sinistro, poi il destro)
+    let iA = 0, iB = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      if (pts[i].x < 0 && (!iA || pts[i].z < pts[iA].z)) iA = i;
+      if (pts[i].x > 0 && (!iB || pts[i].z < pts[iB].z)) iB = i;
+    }
+    this.sA = lens[iA];
+    this.sB = lens[iB];
     this.theta = 0;
 
     // passeggeri (un'istanza ciascuno)
@@ -161,17 +157,26 @@ export class Belt {
 
   _makeFeeder(name, sJ, list) {
     const J = this._ringAt(sJ, new THREE.Vector3());
-    const dir = new THREE.Vector3(Math.sign(J.x) * 0.1, 0, -1).normalize();
-    const perp = new THREE.Vector3(-dir.z, 0, dir.x);
+    const inward = -Math.sign(J.x);
     const rowsF = Math.ceil(list.length / this.cols);
     // la coda si ferma fuori dall'anello: gli omini non si sovrappongono a chi gira
     const front = this.laneW / 2 + 0.35;
     // i rami escono dallo schermo in alto: la coda continua oltre il bordo
     const length = Math.max(front + rowsF * FEED_GAP + 1.0, 14);
+    // percorso curvo: sale dal lobo e si piega verso il centro
+    const STEP = 0.1;
+    const path = [J.clone()];
+    const cur = J.clone();
+    for (let u = 0; u < length; u += STEP) {
+      const th = Math.min(0.2, 0.05 * u);
+      cur.x += inward * Math.sin(th) * STEP;
+      cur.z -= Math.cos(th) * STEP;
+      path.push(cur.clone());
+    }
     // lato: la colonna c del ramo deve stare dallo stesso lato della colonna c dell'anello
     const a = this._ringAt(sJ - 0.05, new THREE.Vector3()), b = this._ringAt(sJ + 0.05, new THREE.Vector3());
     const nrm = new THREE.Vector3(-(b.z - a.z), 0, b.x - a.x);
-    const side = Math.sign(perp.dot(nrm)) || 1;
+    const side = Math.sign(1 * nrm.x) || 1; // perpendicolare iniziale del ramo = +x
     list.forEach((p, i) => {
       p.where = 'feeder';
       p.feeder = name;
@@ -179,7 +184,19 @@ export class Belt {
       p.col = i % this.cols;
       p.sf = front + p.origRow * FEED_GAP;
     });
-    return { name, sJ, J, dir, perp, length, list, front, side };
+    return { name, sJ, J, path, step: STEP, length, list, front, side };
+  }
+
+  // punto del ramo a distanza `sf` dalla giunzione, spostato lateralmente di `off`
+  _feedAt(f, sf, off, out) {
+    const n = f.path.length - 1;
+    const u = Math.min(Math.max(sf, 0) / f.step, n - 1e-6);
+    const i = Math.floor(u), t = u - i;
+    const a = f.path[i], b = f.path[Math.min(i + 1, n)];
+    const tx = b.x - a.x, tz = b.z - a.z;
+    const l = Math.hypot(tx, tz) || 1;
+    out.set(a.x + tx * t + (-tz / l) * off, 0, a.z + tz * t + (tx / l) * off);
+    return out;
   }
 
   _feederTarget(f, p) {
@@ -197,7 +214,7 @@ export class Belt {
     };
     const ringPts = this.ring.pts.filter((_, i) => i % 3 === 0);
     ringPts.push(this.ring.pts[0].clone());
-    const feedPts = (f) => [f.J.clone().addScaledVector(f.dir, -0.4), f.J.clone().addScaledVector(f.dir, f.length)];
+    const feedPts = (f) => f.path.filter((_, i) => i % 4 === 0);
     add(ringPts, w + 0.34, 0xffffff, 0.01);
     for (const f of this.feeders) add(feedPts(f), w + 0.34, 0xffffff, 0.012);
     add(ringPts, w, 0x666880, 0.02);
@@ -226,9 +243,17 @@ export class Belt {
     };
     const inArm = (p) => {
       for (const f of this.feeders) {
-        const rx = p.x - f.J.x, rz = p.z - f.J.z;
-        const along = rx * f.dir.x + rz * f.dir.z;
-        const lat = Math.abs(rx * f.perp.x + rz * f.perp.z);
+        let bi = 0, bd = Infinity;
+        for (let i = 0; i < f.path.length; i += 2) {
+          const d = Math.hypot(f.path[i].x - p.x, f.path[i].z - p.z);
+          if (d < bd) { bd = d; bi = i; }
+        }
+        const a = f.path[bi], b = f.path[Math.min(bi + 1, f.path.length - 1)];
+        const tx = b.x - a.x, tz = b.z - a.z;
+        const l = Math.hypot(tx, tz) || 1;
+        const rx = p.x - a.x, rz = p.z - a.z;
+        const along = (rx * tx + rz * tz) / l + bi * f.step;
+        const lat = Math.abs((rx * -tz + rz * tx) / l);
         if (along > -0.4 && lat < w / 2 + 0.03) return true;
       }
       return false;
@@ -257,7 +282,7 @@ export class Belt {
     for (const f of this.feeders) {
       for (const sign of [1, -1]) {
         const pts = [];
-        for (let a = 0; a <= f.length; a += 0.25) pts.push(new THREE.Vector3(f.J.x + f.dir.x * a + f.perp.x * off * sign, 0, f.J.z + f.dir.z * a + f.perp.z * off * sign));
+        for (let a = 0; a <= f.length; a += 0.25) pts.push(this._feedAt(f, a, off * sign, new THREE.Vector3()));
         split(pts, (p) => dist2ring(p) > w / 2 + 0.1);
       }
     }
@@ -419,11 +444,7 @@ export class Belt {
       for (const p of f.list) {
         if (!(f.hold > 0)) p.sf += (this._feederTarget(f, p) - p.sf) * k;
         const off = (p.col - (this.cols - 1) / 2) * COL_GAP * f.side;
-        p.pos.set(
-          f.J.x + f.dir.x * p.sf + f.perp.x * off,
-          0,
-          f.J.z + f.dir.z * p.sf + f.perp.z * off
-        );
+        this._feedAt(f, p.sf, off, p.pos);
         this._pulse(p, dt);
       }
     }
@@ -537,7 +558,7 @@ export class Belt {
     }
     let minZ = ringTopZ;
     for (const f of this.feeders) {
-      const end = f.J.clone().addScaledVector(f.dir, f.length);
+      const end = f.path[f.path.length - 1];
       minZ = Math.min(minZ, end.z);
       halfW = Math.max(halfW, Math.abs(f.J.x));
     }
