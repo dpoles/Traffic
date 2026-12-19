@@ -627,7 +627,7 @@ function tryBoard(p) {
 }
 
 // polvere bianca quando i veicoli partono e arrivano
-const puffGeo = new THREE.SphereGeometry(0.2, 8, 6);
+const puffGeo = new THREE.SphereGeometry(0.2, 14, 10);
 const puffs = [];
 function spawnDust(x, z, n = 6, power = 1) {
   for (let i = 0; i < n && puffs.length < 90; i++) {
@@ -638,6 +638,18 @@ function spawnDust(x, z, n = 6, power = 1) {
     puffs.push({ m, vx: Math.cos(a) * 0.9 * power, vz: Math.sin(a) * 0.9 * power, t: 0, life: 0.5 + Math.random() * 0.35 });
   }
 }
+// fumo delle gomme: nuvole grigio-bianche più grandi e che restano più a lungo
+function spawnSmoke(x, z, n = 2, power = 1) {
+  for (let i = 0; i < n && puffs.length < 160; i++) {
+    const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: 0xf4f4fa, transparent: true, opacity: 0.8, depthWrite: false }));
+    const a = Math.random() * Math.PI * 2, r = Math.random() * 0.22;
+    m.position.set(x + Math.cos(a) * r, 0.18 + Math.random() * 0.1, z + Math.sin(a) * r);
+    m.scale.setScalar(0.8 + Math.random() * 0.5);
+    scene.add(m);
+    puffs.push({ m, vx: Math.cos(a) * 0.5 * power, vz: Math.sin(a) * 0.5 * power, t: 0, life: 0.7 + Math.random() * 0.5, grow: 2.8 });
+  }
+}
+
 function updatePuffs(dt) {
   for (let i = puffs.length - 1; i >= 0; i--) {
     const q = puffs[i];
@@ -652,16 +664,24 @@ function updatePuffs(dt) {
     q.m.position.x += q.vx * dt;
     q.m.position.z += q.vz * dt;
     q.m.position.y += dt * 0.5;
-    q.m.scale.setScalar(1 + u * 2.2);
-    q.m.material.opacity = 0.85 * (1 - u);
+    q.m.scale.setScalar(1 + u * (q.grow || 2.2));
+    q.m.material.opacity = (q.grow ? 0.8 : 0.85) * (1 - u);
   }
 }
 
 function departVehicle(v) {
-  spawnDust(v.mesh.position.x, v.mesh.position.z + 0.8, 7, 1.2);
+  // esce di lato "sgommando": prima si stacca dallo slot verso la corsia, poi sfreccia fuori dallo schermo
+  const P = (x, z) => new THREE.Vector3(x, 0, z);
+  const sx = SLOT_X(v.slot);
+  const side = sx <= 0 ? -1 : 1;
+  const lane = ROAD_Z + 0.05;
+  const pts = roundedPath([P(sx, SLOT_Z), P(sx, lane - 0.2), P(sx, lane), P(side * 12, lane)], 0.8, 10);
+  const lens = [0];
+  for (let i = 1; i < pts.length; i++) lens.push(lens[i - 1] + pts[i].distanceTo(pts[i - 1]));
+  spawnSmoke(sx, SLOT_Z + 0.4, 8, 1.4);
   G.slots[v.slot] = null;
   v.state = 'leaving';
-  v.anim = { kind: 'leave', t: 0 };
+  v.anim = { kind: 'leave', pts, lens, total: lens[lens.length - 1], d: 0, speed: 1.5, smokeT: 0 };
 }
 
 function popVehicle(v) {
@@ -698,12 +718,21 @@ function update(dt) {
       }
     } else if (v.state === 'leaving') {
       const a = v.anim;
-      a.t += dt;
-      const speed = 2 + a.t * 18;
-      m.position.z -= speed * dt;
-      const sc = a.t > 0.3 ? Math.max(0, 1 - (a.t - 0.3) / 0.35) : 1;
-      m.scale.setScalar(PARK_SC * sc);
-      if (a.t > 0.65) {
+      a.speed = Math.min(a.speed + dt * 30, 16);
+      a.d += a.speed * dt;
+      const h = sampleAnim(a, a.d, tmp);
+      m.position.copy(tmp);
+      v.heading = angleLerp(v.heading, h, Math.min(1, dt * 16));
+      m.rotation.y = v.heading;
+      // fumo delle gomme dietro al veicolo
+      a.smokeT -= dt;
+      if (a.smokeT <= 0 && a.d < a.total - 0.5) {
+        a.smokeT = 0.035;
+        const bx = m.position.x - Math.cos(v.heading) * 0.55 * PARK_SC * 2;
+        const bz = m.position.z + Math.sin(v.heading) * 0.55 * PARK_SC * 2;
+        spawnSmoke(bx, bz, 2, 0.6);
+      }
+      if (a.d >= a.total) {
         v.state = 'gone';
         m.visible = false;
       }

@@ -11,33 +11,33 @@ import * as THREE from 'three';
 //  - I passeggeri sono disegnati con un'unica InstancedMesh (centinaia di persone, una sola draw call).
 // ---------------------------------------------------------------------------
 
-const ROW_GAP = 0.4; // distanza minima tra le righe lungo l'anello
-const COL_GAP = 0.4; // distanza tra le colonne
-const FEED_GAP = 0.4; // distanza tra le righe nei rami
+const ROW_GAP = 0.44; // distanza minima tra le righe lungo l'anello
+const COL_GAP = 0.44; // distanza tra le colonne
+const FEED_GAP = 0.44; // distanza tra le righe nei rami
 const FEED_ROWS_MAX = 26; // righe massime per ramo
 const MAX_P = 24; // perimetro massimo dell'anello
 const MAX_ROW_GAP = 0.36; // oltre questa spaziatura l'anello sembrerebbe troppo rado
-export const PERSON_SCALE = 1.4;
+export const PERSON_SCALE = 1.55;
 export const RING_SPEED = 1.8; // unità al secondo
 const INJECT_LEAD = 0.35; // l'innesto parte poco prima che la riga passi davanti al ramo
 const INJECT_TIME = 0.55; // durata del salto dal ramo all'anello (s)
 const INJECT_STAGGER = 0.09; // ritardo tra un omino e il successivo
 const GATE_WINDOW = 1.0; // tratto prima del cancello in cui si può salire
-const A_RATIO = 1.75; // rapporto tra semiassi dell'ellisse
-const DENT = 0.9; // quanto il lato superiore dell'anello si incava (forma a cuore)
+const A_RATIO = 1.5; // rapporto tra semiassi dell'ellisse
+const DENT = 1.1; // quanto il lato superiore dell'anello si incava (forma a cuore)
 const DENT_WIDTH = 0.7;
 const EAR = 0.62; // distanza angolare (rad) dal centro in alto a cui entrano i rami
 
-const laneWidth = (cols) => cols * COL_GAP + 0.4;
+const laneWidth = (cols) => cols * COL_GAP + 0.5;
 const minPerimeter = (cols) => 6.5 + 2.5 * cols;
 
 // Dimensiona anello e rami in base al numero di passeggeri.
 // share = quota di passeggeri che sta sull'anello all'inizio (il resto aspetta nei rami)
 export function planRing(total, share = 0.4) {
   // 4 colonne come nel gioco originale; la lunghezza dell'anello dipende da quanti omini ci stanno sopra
-  const cols = 4;
+  const cols = 3;
   const ringTarget = Math.min(total, Math.max(Math.round(total * share), 40));
-  const rows = Math.min(44, Math.max(34, Math.ceil(ringTarget / cols)));
+  const rows = Math.min(46, Math.max(42, Math.ceil(ringTarget / cols)));
   const P = rows * ROW_GAP;
   const N = rows;
   return { cols, N, P, fill: Math.min(total, N * cols, Math.max(ringTarget, 0)) };
@@ -198,15 +198,99 @@ export class Belt {
     const ringPts = this.ring.pts.filter((_, i) => i % 3 === 0);
     ringPts.push(this.ring.pts[0].clone());
     const feedPts = (f) => [f.J.clone().addScaledVector(f.dir, -0.4), f.J.clone().addScaledVector(f.dir, f.length)];
-    add(ringPts, w + 0.24, 0xffffff, 0.01);
-    for (const f of this.feeders) add(feedPts(f), w + 0.24, 0xffffff, 0.012);
+    add(ringPts, w + 0.34, 0xffffff, 0.01);
+    for (const f of this.feeders) add(feedPts(f), w + 0.34, 0xffffff, 0.012);
     add(ringPts, w, 0x666880, 0.02);
     for (const f of this.feeders) add(feedPts(f), w, 0x666880, 0.022);
+    this._drawWalls();
     // linea del cancello
     const gate = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.3, 0.14).rotateX(-Math.PI / 2), mkMat(0xffc933));
     gate.position.set(0, 0.03, this.gateZ);
     this.scene.add(gate);
     this.objects.push(gate);
+  }
+
+  // bordi in rilievo (bianchi, in 3D) lungo anello e rami, aperti dove i rami entrano e al cancello
+  _drawWalls() {
+    const w = this.laneW;
+    const T = 0.3, H = 0.5;
+    const off = w / 2 + T / 2 - 0.02;
+    const runs = [];
+    const split = (pts, keep) => {
+      let cur = [];
+      for (const p of pts) {
+        if (keep(p)) cur.push(p);
+        else { if (cur.length > 1) runs.push(cur); cur = []; }
+      }
+      if (cur.length > 1) runs.push(cur);
+    };
+    const inArm = (p) => {
+      for (const f of this.feeders) {
+        const rx = p.x - f.J.x, rz = p.z - f.J.z;
+        const along = rx * f.dir.x + rz * f.dir.z;
+        const lat = Math.abs(rx * f.perp.x + rz * f.perp.z);
+        if (along > -0.4 && lat < w / 2 + 0.03) return true;
+      }
+      return false;
+    };
+    // anello
+    const rp = this.ring.pts;
+    for (const sign of [1, -1]) {
+      const pts = [];
+      for (let i = 0; i < rp.length - 1; i += 2) {
+        const a = rp[i], b = rp[(i + 2) % (rp.length - 1)];
+        const tx = b.x - a.x, tz = b.z - a.z;
+        const l = Math.hypot(tx, tz) || 1;
+        pts.push(new THREE.Vector3(a.x + (-tz / l) * off * sign, 0, a.z + (tx / l) * off * sign));
+      }
+      // il giro parte dal cancello (in basso): per non spezzare il bordo lo si fa ripartire da metà
+      const half = pts.length >> 1;
+      const ordered = pts.slice(half).concat(pts.slice(0, half + 1));
+      split(ordered, (p) => !inArm(p) && !(p.z > this.gateZ + 0.2 && Math.abs(p.x) < 1.5));
+    }
+    // rami
+    const dist2ring = (p) => {
+      let m = Infinity;
+      for (let i = 0; i < rp.length; i += 4) m = Math.min(m, Math.hypot(rp[i].x - p.x, rp[i].z - p.z));
+      return m;
+    };
+    for (const f of this.feeders) {
+      for (const sign of [1, -1]) {
+        const pts = [];
+        for (let a = 0; a <= f.length; a += 0.25) pts.push(new THREE.Vector3(f.J.x + f.dir.x * a + f.perp.x * off * sign, 0, f.J.z + f.dir.z * a + f.perp.z * off * sign));
+        split(pts, (p) => dist2ring(p) > w / 2 + 0.1);
+      }
+    }
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, side: THREE.DoubleSide });
+    for (const run of runs) {
+      const pos = [], idx = [];
+      const n = run.length;
+      for (let i = 0; i < n; i++) {
+        const a = run[Math.max(i - 1, 0)], b = run[Math.min(i + 1, n - 1)];
+        const tx = b.x - a.x, tz = b.z - a.z;
+        const l = Math.hypot(tx, tz) || 1;
+        const nx = -tz / l, nz = tx / l;
+        const p = run[i], hw = T / 2;
+        // profilo: base sx, spalla sx, cima, spalla dx, base dx
+        const prof = [[-hw, 0], [-hw, H * 0.8], [-hw * 0.55, H], [hw * 0.55, H], [hw, H * 0.8], [hw, 0]];
+        for (const [o, y] of prof) pos.push(p.x + nx * o, y, p.z + nz * o);
+      }
+      for (let i = 0; i < n - 1; i++) {
+        for (let k = 0; k < 5; k++) {
+          const a = i * 6 + k, b = (i + 1) * 6 + k;
+          idx.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, mat);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      this.scene.add(m);
+      this.objects.push(m);
+    }
   }
 
   dispose() {
