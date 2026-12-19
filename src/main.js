@@ -19,8 +19,8 @@ import {
 // ---------------------------------------------------------------------------
 // Layout del mondo (unità = 1 cella della griglia)
 // ---------------------------------------------------------------------------
-const CELL = 0.7; // cella della griglia (più piccola della scala dei veicoli, come nel video)
-const GRID_SC = 0.7; // scala dei veicoli parcheggiati in griglia
+const CELL = 0.8; // cella della griglia (più piccola della scala dei veicoli, come nel video)
+const GRID_SC = 0.8; // scala dei veicoli parcheggiati in griglia
 const TOTAL_SLOTS = SLOT_COUNT + 1; // indice 0 = slot VIP (sbloccabile col booster), 1..5 = slot normali
 const RUN_SPEED = 6.5; // velocità dei passeggeri che corrono verso il veicolo
 const BOARD_INTERVAL = 0.05; // intervallo minimo tra due passeggeri che salgono
@@ -32,8 +32,20 @@ const SLOT_LEN = 1.9;
 const SLOT_W = 0.84;
 const PARK_SC = 0.62; // scala dei veicoli una volta nello slot
 const ROAD_Z = 0.95; // corsia davanti agli slot
-const GRID_TOP = 2.1; // z del bordo superiore della griglia
+const GRID_TOP = 2.7; // z del bordo superiore della griglia
 let paused = false;
+// la griglia è ruotata di qualche grado ("a sghembo") come nel gioco originale
+const GRID_ROT = 0.2;
+const gridCenter = new THREE.Vector3();
+const gridToWorld = (p, out = new THREE.Vector3()) => {
+  const c = Math.cos(GRID_ROT), sn = Math.sin(GRID_ROT);
+  const x = p.x - gridCenter.x, z = p.z - gridCenter.z;
+  return out.set(gridCenter.x + x * c + z * sn, p.y || 0, gridCenter.z - x * sn + z * c);
+};
+const gridDir = (dx, dy) => {
+  const c = Math.cos(GRID_ROT), sn = Math.sin(GRID_ROT);
+  return [dx * c + dy * sn, -dx * sn + dy * c];
+};
 const GATE = new THREE.Vector3(0, 0, -3.0); // punto di uscita dei passeggeri
 
 const canvas = document.getElementById('c');
@@ -391,7 +403,14 @@ function buildBoard(cols, rows) {
       boardGroup.add(t);
     }
   }
-  scene.add(boardGroup);
+  gridCenter.set(0, 0, zc);
+  boardGroup.position.set(0, 0, -zc);
+  const pivot = new THREE.Group();
+  pivot.add(boardGroup);
+  pivot.position.set(0, 0, zc);
+  pivot.rotation.y = GRID_ROT;
+  scene.add(pivot);
+  boardGroup = pivot;
   boardRect = { x0: -w / 2, x1: w / 2, z0: GRID_TOP, z1: GRID_TOP + d };
 }
 
@@ -438,10 +457,11 @@ function startLevel(n) {
     const cells = vehicleCells(v);
     const cx = cells.reduce((s, c) => s + cellX(c[0], lvl.cols), 0) / cells.length;
     const cz = cells.reduce((s, c) => s + cellZ(c[1]), 0) / cells.length;
-    v.base = new THREE.Vector3(cx, 0, cz);
+    v.gbase = new THREE.Vector3(cx, 0, cz);
+    v.base = gridToWorld(v.gbase);
     v.mesh.position.copy(v.base);
     const [dx, dy] = vehicleDir(v);
-    v.heading = Math.atan2(-dy, dx);
+    v.heading = Math.atan2(-dy, dx) + GRID_ROT;
     v.mesh.rotation.y = v.heading;
     v.mesh.scale.setScalar(GRID_SC);
     scene.add(v.mesh);
@@ -510,18 +530,21 @@ function buildDrivePath(v, slotIndex) {
   const left = x0 - 0.95, right = x1 + 0.95, bottom = z1 + 0.95;
   const top = ROAD_Z;
   const sx = SLOT_X(slotIndex);
-  const s = v.base;
+  const s = v.gbase;
   const [dx, dy] = vehicleDir(v);
-  const pts = [P(s.x, s.z)];
+  // i primi tratti sono nel sistema di riferimento (ruotato) della griglia, poi si passa alla corsia del mondo
+  let gp;
   if (dy < 0) {
-    pts.push(P(s.x, top), P(sx, top), P(sx, SLOT_Z));
+    gp = [P(s.x, s.z), P(s.x, top - 0.6)];
   } else if (dx !== 0) {
     const side = dx < 0 ? left : right;
-    pts.push(P(side, s.z), P(side, top), P(sx, top), P(sx, SLOT_Z));
+    gp = [P(s.x, s.z), P(side, s.z), P(side, top - 0.6)];
   } else {
     const side = s.x < 0 ? left : right;
-    pts.push(P(s.x, bottom), P(side, bottom), P(side, top), P(sx, top), P(sx, SLOT_Z));
+    gp = [P(s.x, s.z), P(s.x, bottom), P(side, bottom), P(side, top - 0.6)];
   }
+  const pts = gp.map((q) => gridToWorld(q));
+  pts.push(P(sx, top), P(sx, SLOT_Z));
   return roundedPath(pts, 0.75);
 }
 
@@ -759,7 +782,7 @@ function update(dt) {
         }
       } else if (v.shake > 0) {
         v.shake -= dt;
-        const [dx, dy] = vehicleDir(v);
+        const [dx, dy] = gridDir(...vehicleDir(v));
         const o = Math.sin(v.shake * 60) * 0.09 * Math.max(0, v.shake / 0.35);
         m.position.set(v.base.x + dx * o, 0, v.base.z + dy * o);
         if (v.shake <= 0) {
@@ -946,11 +969,12 @@ function useArrange() {
     v.move = {
       from: v.mesh.position.clone(),
       fromH: v.heading,
-      toH: Math.atan2(-dy, dx),
+      toH: Math.atan2(-dy, dx) + GRID_ROT,
       t: 0,
       delay: Math.random() * 0.2,
     };
-    v.base = nb;
+    v.gbase = nb;
+    v.base = gridToWorld(nb);
     v.shake = 0;
     v.mesh.userData.arrow.material = arrowMat;
   }
@@ -982,19 +1006,26 @@ function fitCamera() {
   camera.aspect = w / h;
   const cols = G ? G.level.cols : 7;
   const rows = G ? G.level.rows : 9;
-  let beltMinZ = GATE.z - 3, beltHalfW = 2;
+  let beltMinZ = GATE.z - 3, beltHalfW = 2, beltLobeZ = GATE.z - 3;
   if (G) {
     const e = G.belt.extents();
     // i rami escono dallo schermo (come nel gioco originale): si inquadra solo la parte vicina all'anello
     beltMinZ = Math.max(e.minZ, e.ringTopZ - 1.7) - 0.3;
-    beltHalfW = e.halfW + 0.35;
+    beltHalfW = e.halfW + 0.3;
+    beltLobeZ = e.lobeZ;
   }
-  const halfW = Math.max((cols * CELL) / 2 + 0.75, beltHalfW, 4.6);
-  const zBottom = GRID_TOP + rows * CELL + 1.2;
+  // punti che devono restare nell'inquadratura: lobi dell'anello (a tutta larghezza), cima dei rami e piastra ruotata
+  const gz = GRID_TOP + (rows * CELL) / 2;
+  const hw = (cols * CELL) / 2 + 0.6, hd = (rows * CELL) / 2 + 0.6;
+  const corners = [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]].map(([x, z]) => gridToWorld(new THREE.Vector3(x, 0, gz + z)));
+  const zBottom = Math.max(...corners.map((c) => c.z)) + 0.6;
   const zTop = Math.min(beltMinZ, GATE.z - 3);
+  const ringHalf = Math.max(beltHalfW, 4.2);
   const pts = [
-    [-halfW, zTop], [halfW, zTop], [-halfW, zBottom], [halfW, zBottom],
-  ].map(([x, z]) => new THREE.Vector3(x, 0, z));
+    new THREE.Vector3(-ringHalf, 0, beltLobeZ), new THREE.Vector3(ringHalf, 0, beltLobeZ),
+    new THREE.Vector3(-ringHalf * 0.8, 0, zTop), new THREE.Vector3(ringHalf * 0.8, 0, zTop),
+    ...corners,
+  ];
   const tz = (zTop + zBottom) / 2;
   const dirv = new THREE.Vector3(0, Math.cos(TILT), -Math.sin(TILT));
   camera.up.set(0, 0, -1);

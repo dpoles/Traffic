@@ -18,7 +18,8 @@ const FEED_ROWS_MAX = 26; // righe massime per ramo
 const MAX_P = 24; // perimetro massimo dell'anello
 const MAX_ROW_GAP = 0.36; // oltre questa spaziatura l'anello sembrerebbe troppo rado
 export const PERSON_SCALE = 1.55;
-export const RING_SPEED = 1.8; // unità al secondo
+export const RING_SPEED = 2.1; // unità al secondo
+const RING_HALF = 5.1; // semilarghezza della linea centrale dell'anello
 const INJECT_LEAD = 0.35; // l'innesto parte poco prima che la riga passi davanti al ramo
 const INJECT_TIME = 0.55; // durata del salto dal ramo all'anello (s)
 const INJECT_STAGGER = 0.09; // ritardo tra un omino e il successivo
@@ -30,13 +31,10 @@ const minPerimeter = (cols) => 6.5 + 2.5 * cols;
 // Dimensiona anello e rami in base al numero di passeggeri.
 // share = quota di passeggeri che sta sull'anello all'inizio (il resto aspetta nei rami)
 export function planRing(total, share = 0.4) {
-  // 4 colonne come nel gioco originale; la lunghezza dell'anello dipende da quanti omini ci stanno sopra
+  // 3 colonne di omini; l'anello occupa sempre tutta la larghezza, quanti omini ci stanno sopra all'inizio dipende dal livello
   const cols = 3;
   const ringTarget = Math.min(total, Math.max(Math.round(total * share), 40));
-  const rows = Math.min(52, Math.max(46, Math.ceil(ringTarget / cols)));
-  const P = rows * ROW_GAP;
-  const N = rows;
-  return { cols, N, P, fill: Math.min(total, N * cols, Math.max(ringTarget, 0)) };
+  return { cols, ringTarget };
 }
 
 const mkMat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide, ...extra });
@@ -86,9 +84,9 @@ export class Belt {
   build(colors, share = 0.4) {
     this.dispose();
     const T = colors.length;
-    const { cols, N, P, fill } = planRing(T, share);
+    const { cols, ringTarget } = planRing(T, share);
+    let P = 0, N = 0;
     this.cols = cols;
-    this.N = N;
     this.laneW = laneWidth(cols);
 
     // curva a "cuore": due lobi in alto (da cui partono i rami), incavo al centro e punta
@@ -101,7 +99,11 @@ export class Belt {
     const spaced = curve.getSpacedPoints(720);
     let L0 = 0;
     for (let i = 1; i < spaced.length; i++) L0 += spaced[i].distanceTo(spaced[i - 1]);
-    const k0 = P / L0;
+    const k0 = RING_HALF / 3.6; // scala: l'anello occupa tutta la larghezza
+    P = L0 * k0;
+    N = Math.max(8, Math.floor(P / ROW_GAP));
+    this.N = N;
+    const fill = Math.min(T, N * cols, ringTarget);
     const pts = spaced.map((q) => new THREE.Vector3(q.x * k0, 0, this.gateZ - q.y * k0));
     pts[pts.length - 1].copy(pts[0]);
     const lens = [0];
@@ -551,10 +553,10 @@ export class Belt {
 
   // ingombro: `minZ` è la cima dei rami, `ringTopZ` la cima dell'anello
   extents() {
-    let ringTopZ = Infinity, halfW = 0;
+    let ringTopZ = Infinity, halfW = 0, lobeZ = this.gateZ;
     for (const p of this.ring.pts) {
       ringTopZ = Math.min(ringTopZ, p.z);
-      halfW = Math.max(halfW, Math.abs(p.x));
+      if (Math.abs(p.x) > halfW) { halfW = Math.abs(p.x); lobeZ = p.z; }
     }
     let minZ = ringTopZ;
     for (const f of this.feeders) {
@@ -562,6 +564,6 @@ export class Belt {
       minZ = Math.min(minZ, end.z);
       halfW = Math.max(halfW, Math.abs(f.J.x));
     }
-    return { minZ, ringTopZ, halfW: halfW + this.laneW / 2 };
+    return { minZ, ringTopZ, lobeZ, halfW: halfW + this.laneW / 2 };
   }
 }
