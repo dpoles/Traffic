@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Traffic</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #2a2540; overflow: hidden; font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; }
+  #app { position: relative; height: 100%; width: min(100vw, calc(100vh * 0.56)); margin: 0 auto; overflow: hidden; touch-action: none; user-select: none; }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  #hud { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; padding: max(10px, env(safe-area-inset-top)) 12px 0; pointer-events: none; }
+  .btn { pointer-events: auto; width: 46px; height: 46px; border: none; border-radius: 14px; background: linear-gradient(#5db4ff, #2f86f0); color: #fff; font-size: 26px; font-weight: 700; box-shadow: 0 4px 0 #1b5cb3, 0 6px 10px rgba(0,0,0,.25); cursor: pointer; }
+  .btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #1b5cb3; }
+  #level { font-size: 26px; font-weight: 900; color: #7b2ff7; letter-spacing: .5px; text-shadow: 0 2px 0 #fff, 0 -1px 0 #fff, 2px 0 0 #fff, -2px 0 0 #fff, 0 4px 8px rgba(80,0,120,.25); }
+  #next { display: flex; align-items: center; gap: 6px; width: 46px; height: 46px; justify-content: center; border-radius: 14px; background: rgba(255,255,255,.85); box-shadow: 0 4px 0 rgba(0,0,0,.15); flex-direction: column; font-size: 9px; font-weight: 800; color: #555; line-height: 1; }
+  #next i { display: block; width: 22px; height: 22px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.2); background: #ccc; }
+  #hint { position: absolute; left: 50%; bottom: 2%; transform: translateX(-50%); background: rgba(40,30,70,.82); color: #fff; padding: 10px 16px; border-radius: 14px; font-size: 15px; text-align: center; width: 84%; opacity: 0; transition: opacity .4s; pointer-events: none; }
+  #hint.show { opacity: 1; }
+  #overlay { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(30,20,60,.55); }
+  #overlay.show { display: flex; }
+  .card { background: #fff; border-radius: 22px; padding: 26px 24px 22px; width: 80%; text-align: center; box-shadow: 0 12px 40px rgba(0,0,0,.4); animation: pop .25s ease-out; }
+  .card h2 { margin: 0 0 8px; font-size: 26px; color: #5b21b6; }
+  .card p { margin: 0 0 18px; color: #555; font-size: 15px; }
+  .card button { border: none; border-radius: 16px; padding: 13px 34px; font-size: 20px; font-weight: 800; color: #fff; background: linear-gradient(#4ade80, #16a34a); box-shadow: 0 5px 0 #0e7a37; cursor: pointer; }
+  .card button:active { transform: translateY(3px); box-shadow: 0 2px 0 #0e7a37; }
+  @keyframes pop { from { transform: scale(.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="c"></canvas>
+  <div id="hud">
+    <button class="btn" id="restart" aria-label="Ricomincia">&#8635;</button>
+    <div id="level">Livello 1</div>
+    <div id="next" title="Colore del prossimo passeggero">PROSSIMO<i id="next-color"></i></div>
+  </div>
+  <div id="hint">Tocca un veicolo: se la strada è libera parte nella direzione della freccia e carica i passeggeri del suo colore.</div>
+  <div id="overlay"><div class="card"><h2 id="ov-title"></h2><p id="ov-text"></p><button id="ov-btn"></button></div></div>
+</div>
+<script>
+/*BUNDLE*/
+</script>
+</body>
+</html>
