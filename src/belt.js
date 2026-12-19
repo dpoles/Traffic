@@ -71,6 +71,7 @@ export class Belt {
     this.personGeo = personGeo;
     this.palette = palette;
     this.gateZ = gateZ;
+    this.colors = { wall: 0xffffff, border: 0xffffff, floor: 0x666880 }; // sostituibili dal tema prima di build()
     this.objects = [];
     this.people = [];
     this.rows = [];
@@ -97,7 +98,7 @@ export class Belt {
     // cancello e va verso sinistra.
     // anello come nel gioco originale: arco in alto sopra un'isola a punta (picca), fascia larga in
     // basso con il cancello al centro; i rami (più larghi) entrano dalle due spalle
-    const half = [[0, 0], [-1.1, 0.02], [-2.0, 0.18], [-2.75, 0.65], [-3.2, 1.45], [-3.3, 2.5], [-2.7, 3.0], [-1.7, 3.35], [-0.8, 3.8], [0, 4.0]];
+    const half = [[0, 0], [-1.2, 0.02], [-2.1, 0.22], [-2.8, 0.75], [-3.0, 1.55], [-3.5, 2.55], [-2.85, 3.1], [-1.75, 3.45], [-0.8, 3.9], [0, 4.1]];
     const base = half.slice();
     for (let i = half.length - 2; i >= 1; i--) base.push([-half[i][0], half[i][1]]);
     const curve = new THREE.CatmullRomCurve3(base.map(([x, y]) => new THREE.Vector3(x, y, 0)), true, 'centripetal');
@@ -124,7 +125,7 @@ export class Belt {
       }
       return bi;
     };
-    const iA = near(-3.3, this.gateZ - 2.5), iB = near(3.3, this.gateZ - 2.5);
+    const iA = near(-3.4, this.gateZ - 2.55), iB = near(3.4, this.gateZ - 2.55);
     this.sA = lens[iA];
     this.sB = lens[iB];
     this.theta = 0;
@@ -225,10 +226,10 @@ export class Belt {
     const ringPts = this.ring.pts.filter((_, i) => i % 3 === 0);
     ringPts.push(this.ring.pts[0].clone());
     const feedPts = (f) => f.path.filter((_, i) => i % 4 === 0);
-    add(ringPts, w + 0.34, 0xffffff, 0.01);
-    for (const f of this.feeders) add(feedPts(f), this.feedW + 0.34, 0xffffff, 0.012);
-    add(ringPts, w, 0x666880, 0.02);
-    for (const f of this.feeders) add(feedPts(f), this.feedW, 0x666880, 0.022);
+    add(ringPts, w + 0.34, this.colors.border, 0.01);
+    for (const f of this.feeders) add(feedPts(f), this.feedW + 0.34, this.colors.border, 0.012);
+    add(ringPts, w, this.colors.floor, 0.02);
+    for (const f of this.feeders) add(feedPts(f), this.feedW, this.colors.floor, 0.022);
     this._drawWalls();
     // linea del cancello
     const gate = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.3, 0.14).rotateX(-Math.PI / 2), mkMat(0xffc933));
@@ -265,7 +266,7 @@ export class Belt {
         const rx = p.x - a.x, rz = p.z - a.z;
         const along = (rx * tx + rz * tz) / l + bi * f.step;
         const lat = Math.abs((rx * -tz + rz * tx) / l);
-        if (along > -0.4 && lat < this.feedW / 2 + 0.03) return true;
+        if (along > -0.4 && lat < this.feedW / 2 - 0.25) return true;
       }
       return false;
     };
@@ -297,7 +298,7 @@ export class Belt {
         split(pts, (p) => dist2ring(p) > w / 2 + 0.1);
       }
     }
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, side: THREE.DoubleSide });
+    const mat = new THREE.MeshStandardMaterial({ color: this.colors.wall, roughness: 0.45, side: THREE.DoubleSide });
     for (const run of runs) {
       const pos = [], idx = [];
       const n = run.length;

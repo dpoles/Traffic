@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Belt } from './belt.js';
+import { createAudio } from './audio.js';
 import {
   COLORS,
   SLOT_COUNT,
@@ -60,7 +61,36 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xf0c9d6);
 const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0xb9b6d6, 1.25));
+// ---------------------------------------------------------------------------
+// Temi: "sakura" (giardino, come il gioco originale) e "rock" (palco hard rock, originale)
+// ---------------------------------------------------------------------------
+const THEMES = {
+  sakura: {
+    bg: 0xf0c9d6, hemi: [0xffffff, 0xb9b6d6, 1.25], sun: [0xffffff, 1.9],
+    top: 0xf0c9d6, park: 0xc6c9e6, road: 0x8a8ba0, curb: 0xb9bacd,
+    slotB: 0xc9cadb, slotF: 0x737489, lockB: 0x6fcf8a, lockF: 0x7f8c9a, plus: '#6fe08c',
+    board: [0xe4e6f7, 0xc3c6e4, 0xd7d9ee], wall: 0xffffff, border: 0xffffff, floor: 0x666880,
+  },
+  rock: {
+    bg: 0x07060d, hemi: [0x8f86ff, 0x1c0b1a, 0.95], sun: [0xfff1e6, 1.5],
+    top: 0x120f1b, park: 0x17131f, road: 0x2a2833, curb: 0xe0192f,
+    slotB: 0x6b6b80, slotF: 0x26252f, lockB: 0xe0192f, lockF: 0x2d2630, plus: '#ff4a5e',
+    board: [0x2e2e3b, 0x15151d, 0x3a3a4b], wall: 0x62627c, border: 0xe0192f, floor: 0x1d1c27,
+  },
+};
+const THEME_KEY = 'trafficTheme';
+let themeName = (() => {
+  const q = new URLSearchParams(location.search).get('theme');
+  const t = q || localStorage.getItem(THEME_KEY) || 'sakura';
+  return THEMES[t] ? t : 'sakura';
+})();
+const TH = () => THEMES[themeName];
+const audio = createAudio();
+const sfx = audio.sfx;
+audio.setTheme(themeName);
+
+const hemi = new THREE.HemisphereLight(0xffffff, 0xb9b6d6, 1.25);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 1.9);
 sun.position.set(-7, 18, 6);
 sun.castShadow = true;
@@ -278,6 +308,9 @@ function makeVehicleMesh(v) {
 // ---------------------------------------------------------------------------
 const world = new THREE.Group();
 scene.add(world);
+const sceneryA = new THREE.Group(); // giardino giapponese (tema sakura)
+const sceneryR = new THREE.Group(); // palco rock
+scene.add(sceneryA, sceneryR);
 
 function addPlane(w, d, x, z, color, y = 0, receive = true, radius = 0) {
   let geo;
@@ -301,10 +334,12 @@ function addPlane(w, d, x, z, color, y = 0, receive = true, radius = 0) {
 }
 
 // Terra: parte alta rosa (giardino), parte bassa lavanda (parcheggio)
-addPlane(60, 60, 0, -20, 0xf0c9d6, -0.02);
-addPlane(60, 40, 0, 17, 0xc6c9e6, -0.015); // parcheggio: da z=-4.3 in giù
-addPlane(40, 4.7, 0, -0.65, 0x8a8ba0, 0.0, true, 0); // asfalto slot, a tutta larghezza
-addPlane(40, 0.16, 0, 1.7, 0xb9bacd, 0.004, true, 0); // cordolo chiaro
+const ground = {
+  top: addPlane(60, 60, 0, -20, 0xf0c9d6, -0.02),
+  park: addPlane(60, 40, 0, 17, 0xc6c9e6, -0.015), // parcheggio: da z=-4.3 in giù
+  road: addPlane(40, 4.7, 0, -0.65, 0x8a8ba0, 0.0, true, 0), // asfalto slot, a tutta larghezza
+  curb: addPlane(40, 0.16, 0, 1.7, 0xb9bacd, 0.004, true, 0), // cordolo chiaro
+};
 
 // Giardino giapponese: ciliegi, lanterna, fontana di bambù e petali sul prato
 function makeSakura(x, z, sc) {
@@ -322,7 +357,7 @@ function makeSakura(x, z, sc) {
   });
   g.position.set(x, 0, z);
   g.scale.setScalar(sc);
-  scene.add(g);
+  sceneryA.add(g);
 }
 makeSakura(-5.5, -4.6, 0.75);
 makeSakura(5.6, -5.4, 0.8);
@@ -335,7 +370,7 @@ function makeLantern(x, z) {
   part(new THREE.BoxGeometry(0.46, 0.3, 0.46), 0.8);
   part(new THREE.ConeGeometry(0.46, 0.28, 4).rotateY(Math.PI / 4), 1.08);
   g.position.set(x, 0, z);
-  scene.add(g);
+  sceneryA.add(g);
 }
 makeLantern(4.55, -3.3);
 (function fountain() {
@@ -348,7 +383,7 @@ makeLantern(4.55, -3.3);
   bamboo.position.set(-0.6, 0.55, 0);
   g.add(rim, water, bamboo);
   g.position.set(-4.4, 0, -3.3);
-  scene.add(g);
+  sceneryA.add(g);
 })();
 (function petals() {
   const geo = new THREE.CircleGeometry(0.1, 6).rotateX(-Math.PI / 2).scale(1, 1, 0.65);
@@ -361,10 +396,12 @@ makeLantern(4.55, -3.3);
     m4.setPosition((rnd() - 0.5) * 16, 0.005, -3.8 - rnd() * 8);
     im.setMatrixAt(i, m4);
   }
-  scene.add(im);
+  sceneryA.add(im);
 })();
 
 const slotMeshes = [];
+const slotParts = []; // [mesh, chiave colore del tema]
+let plusLabels = [];
 function labelTexture(text, color) {
   const c = document.createElement('canvas');
   c.width = 128; c.height = 128;
@@ -386,6 +423,7 @@ for (let i = 0; i < DISPLAY_SLOTS; i++) {
   const border = addPlane(SLOT_W + 0.1, SLOT_LEN + 0.1, SLOT_X(i), SLOT_Z, vip ? 0xffc233 : locked ? 0x6fcf8a : 0xc9cadb, 0.012, true, 0.16);
   const fill = addPlane(SLOT_W, SLOT_LEN, SLOT_X(i), SLOT_Z, locked ? 0x7f8c9a : 0x737489, 0.02, true, 0.13);
   border.rotation.y = fill.rotation.y = SLOT_ROT;
+  slotParts.push([border, vip ? null : locked ? 'lockB' : 'slotB'], [fill, vip ? null : locked ? 'lockF' : 'slotF']);
   if (locked) {
     const plus = new THREE.Mesh(
       new THREE.PlaneGeometry(0.7, 0.7).rotateX(-Math.PI / 2),
@@ -394,6 +432,7 @@ for (let i = 0; i < DISPLAY_SLOTS; i++) {
     plus.position.set(SLOT_X(i), 0.03, SLOT_Z);
     plus.rotation.y = SLOT_ROT;
     scene.add(plus);
+    plusLabels.push(plus);
     continue;
   }
   const m = { border, fill, label: null };
@@ -416,6 +455,122 @@ function paintVipSlot(active) {
 }
 paintVipSlot(false);
 
+// ---------------------------------------------------------------------------
+// Palco rock: amplificatori, fulmini al neon, riflettori
+// ---------------------------------------------------------------------------
+const beams = [];
+(function buildRockStage() {
+  const black = () => std(0x14141a, { roughness: 0.8 });
+  // pila di amplificatori (testata + 2 casse), fronte verso la camera (+z)
+  function amp(x, z, sc, rotY = 0) {
+    const g = new THREE.Group();
+    const cab = (y, h) => {
+      const b = new THREE.Mesh(new RoundedBoxGeometry(1.5, h, 0.8, 3, 0.05), black());
+      b.position.y = y + h / 2;
+      b.castShadow = true;
+      g.add(b);
+      const grille = new THREE.Mesh(new THREE.PlaneGeometry(1.3, h - 0.18), std(0x2c2c36, { roughness: 1 }));
+      grille.position.set(0, y + h / 2, 0.41);
+      g.add(grille);
+      for (const sx of [-0.33, 0.33]) {
+        for (const sy of [-1, 1]) {
+          const cone = new THREE.Mesh(new THREE.CircleGeometry(0.2, 16), std(0x0b0b0f, { roughness: 1 }));
+          cone.position.set(sx, y + h / 2 + sy * (h / 4 - 0.02), 0.415);
+          g.add(cone);
+        }
+      }
+    };
+    cab(0, 1.05);
+    cab(1.05, 1.05);
+    const head = new THREE.Mesh(new RoundedBoxGeometry(1.5, 0.5, 0.7, 3, 0.04), std(0x1b1b22, { roughness: 0.6 }));
+    head.position.y = 2.1 + 0.25;
+    head.castShadow = true;
+    g.add(head);
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 0.1), new THREE.MeshBasicMaterial({ color: 0xe7d8a8 }));
+    strip.position.set(0, 2.1 + 0.25, 0.356);
+    g.add(strip);
+    for (let k = 0; k < 6; k++) {
+      const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.05, 8).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xcfcfd8 }));
+      knob.position.set(-0.5 + k * 0.2, 2.1 + 0.14, 0.375);
+      g.add(knob);
+    }
+    const led = new THREE.Mesh(new THREE.CircleGeometry(0.04, 8), new THREE.MeshBasicMaterial({ color: 0xff2640 }));
+    led.position.set(0.62, 2.1 + 0.36, 0.365);
+    g.add(led);
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    g.scale.setScalar(sc);
+    sceneryR.add(g);
+  }
+  amp(-5.6, -4.8, 0.95, 0.35);
+  amp(5.7, -5.4, 1.0, -0.35);
+  amp(-6.4, -9.5, 1.15, 0.3);
+  amp(6.5, -10, 1.15, -0.3);
+
+  // fulmine al neon (forma originale a zig-zag), con alone rosso
+  function bolt(x, z, sc, rot, col, y) {
+    const sh = new THREE.Shape();
+    const pts = [[0.15, 1.6], [-0.6, 0.15], [-0.05, 0.15], [-0.35, -1.6], [0.6, 0.35], [0.05, 0.35], [0.5, 1.6]];
+    sh.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) sh.lineTo(pts[i][0], pts[i][1]);
+    sh.closePath();
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide }));
+    m.position.set(x, y, z);
+    m.rotation.y = rot;
+    m.scale.setScalar(sc);
+    sceneryR.add(m);
+  }
+  for (const [x, z, sc, rot] of [[-5.6, -1.8, 1.0, 0.25], [5.7, -2.2, 0.9, -0.2], [-4.2, -7.6, 1.5, 0.15], [4.4, -7.2, 1.4, -0.15]]) {
+    bolt(x, z, sc * 1.14, rot, 0xe0192f, 0.005);
+    bolt(x, z, sc, rot, 0xffd21f, 0.008);
+  }
+  // riflettori: coni di luce additivi che oscillano lentamente
+  const beamGeo = new THREE.ConeGeometry(1.6, 14, 24, 1, true).translate(0, -7, 0);
+  for (const [x, col, ph] of [[-5, 0xff2a52, 0], [5, 0x4a7bff, 1.7], [0, 0xffc233, 3.2]]) {
+    const m = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    m.position.set(x, 12, -11);
+    m.userData = { ph, x };
+    sceneryR.add(m);
+    beams.push(m);
+  }
+  // luci colorate di scena
+  const l1 = new THREE.PointLight(0xff2a52, 90, 22, 2);
+  l1.position.set(-6, 5, -3);
+  const l2 = new THREE.PointLight(0x4a7bff, 90, 22, 2);
+  l2.position.set(6, 5, -3);
+  sceneryR.add(l1, l2);
+})();
+
+function applyTheme(name) {
+  themeName = THEMES[name] ? name : 'sakura';
+  const t = TH();
+  localStorage.setItem(THEME_KEY, themeName);
+  scene.background.setHex(t.bg);
+  hemi.color.setHex(t.hemi[0]);
+  hemi.groundColor.setHex(t.hemi[1]);
+  hemi.intensity = t.hemi[2];
+  sun.color.setHex(t.sun[0]);
+  sun.intensity = t.sun[1];
+  ground.top.material.color.setHex(t.top);
+  ground.park.material.color.setHex(t.park);
+  ground.road.material.color.setHex(t.road);
+  ground.curb.material.color.setHex(t.curb);
+  for (const [mesh, key] of slotParts) if (key) mesh.material.color.setHex(t[key]);
+  for (const p of plusLabels) {
+    p.material.map.dispose();
+    p.material.map = labelTexture('+', t.plus);
+    p.material.needsUpdate = true;
+  }
+  sceneryA.visible = themeName === 'sakura';
+  sceneryR.visible = themeName === 'rock';
+  document.body.classList.toggle('rock', themeName === 'rock');
+  const fl = document.querySelector('#level .fl');
+  if (fl) fl.textContent = themeName === 'rock' ? '⚡⚡' : '🔥🔥';
+  const tb = document.getElementById('thm');
+  if (tb) tb.textContent = themeName === 'rock' ? '🌸' : '🎸';
+  audio.setTheme(themeName);
+}
+
 // piastra della griglia (costruita per livello)
 let boardGroup = null;
 let boardRect = null;
@@ -426,17 +581,17 @@ function buildBoard(cols, rows) {
   const w = cols * CELL, d = rows * CELL;
   const zc = GRID_TOP + d / 2;
   // piastra con spessore (si vede il bordo laterale, come nel gioco originale)
-  const base = new THREE.Mesh(new RoundedBoxGeometry(w + 1.0, 0.5, d + 1.0, 4, 0.2), std(0xe4e6f7, { roughness: 0.8 }));
+  const base = new THREE.Mesh(new RoundedBoxGeometry(w + 1.0, 0.5, d + 1.0, 4, 0.2), std(TH().board[0], { roughness: 0.8 }));
   base.position.set(0, -0.25 + 0.004, zc);
   base.receiveShadow = true;
   boardGroup.add(base);
-  const rim = new THREE.Mesh(new RoundedBoxGeometry(w + 1.2, 0.2, d + 1.2, 4, 0.2), std(0xc3c6e4, { roughness: 0.8 }));
+  const rim = new THREE.Mesh(new RoundedBoxGeometry(w + 1.2, 0.2, d + 1.2, 4, 0.2), std(TH().board[1], { roughness: 0.8 }));
   rim.position.set(0, -0.35, zc);
   boardGroup.add(rim);
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       if ((r + c) % 2) continue;
-      const t = addPlane(CELL, CELL, cellX(c, cols), cellZ(r), 0xd7d9ee, 0.01, true);
+      const t = addPlane(CELL, CELL, cellX(c, cols), cellZ(r), TH().board[2], 0.01, true);
       scene.remove(t);
       boardGroup.add(t);
     }
@@ -513,6 +668,7 @@ function startLevel(n) {
   });
 
   const belt = new Belt(scene, personGeo, PALETTE, GATE.z);
+  Object.assign(belt.colors, { wall: TH().wall, border: TH().border, floor: TH().floor });
   belt.build(lvl.belt, lvl.ringShare);
 
   G = {
@@ -593,6 +749,7 @@ function buildDrivePath(v, slotIndex) {
 }
 
 function startDrive(v, slotIndex) {
+  sfx.drive();
   spawnDust(v.base.x, v.base.z, 6);
   const pts = buildDrivePath(v, slotIndex);
   const lens = [0];
@@ -657,8 +814,10 @@ function tapVehicle(id) {
   if (!free || slotIndex < 0) {
     v.shake = 0.35;
     v.mesh.userData.arrow.material = arrowBadMat;
+    sfx.bad();
     return false;
   }
+  sfx.tap();
   ui.hint.classList.remove('show');
   for (const [x, y] of vehicleCells(v)) G.occ.delete(x + ',' + y);
   v.slot = slotIndex;
@@ -751,6 +910,7 @@ function departVehicle(v) {
   const lens = [0];
   for (let i = 1; i < pts.length; i++) lens.push(lens[i - 1] + pts[i].distanceTo(pts[i - 1]));
   spawnSmoke(sx, SLOT_Z + 0.4, 8, 1.4);
+  sfx.depart();
   G.slots[v.slot] = null;
   v.state = 'leaving';
   v.anim = { kind: 'leave', pts, lens, total: lens[lens.length - 1], d: 0, speed: 1.5, smokeT: 0 };
@@ -785,6 +945,7 @@ function update(dt) {
         m.userData.badge.sprite.visible = true;
         m.userData.badge.set(v.cap - v.reserved);
         popVehicle(v);
+        sfx.park();
         spawnDust(SLOT_X(v.slot), SLOT_Z + 1.2, 5, 0.8);
         v.anim = null;
       }
@@ -861,6 +1022,7 @@ function update(dt) {
     if (f.d >= f.total) {
       G.belt.hide(f.p);
       f.v.boarded++;
+      sfx.board();
       f.v.pop = 0.18;
       G.flights.splice(i, 1);
       if (f.v.boarded === f.v.cap) departVehicle(f.v);
@@ -887,6 +1049,7 @@ function checkEnd(dt) {
   // vittoria
   if (!G.belt.count() && !G.flights.length && G.vehicles.every((v) => v.state === 'leaving' || v.state === 'gone')) {
     G.phase = 'won';
+    sfx.win();
     refreshBoosters();
     const gameRef = G;
     setTimeout(() => {
@@ -904,6 +1067,7 @@ function checkEnd(dt) {
       G.loseTimer += dt;
       if (G.loseTimer > 0.6) {
         G.phase = 'lost';
+        sfx.lose();
         refreshBoosters();
         const extras = [];
         if (G.boosters.shuffle > 0) extras.push({ label: '🎲 Usa Mescola', fn: () => resumeWith(useShuffle) });
@@ -986,6 +1150,7 @@ function useVip() {
   if (G.boosters.vip <= 0 || G.vipActive) return false;
   G.boosters.vip--;
   G.vipActive = true;
+  sfx.vip();
   paintVipSlot(true);
   slotMeshes[0].pop = 0.5;
   refreshBoosters();
@@ -1012,6 +1177,7 @@ function useShuffle() {
   const active = G.vipActive ? TOTAL_SLOTS : SLOT_COUNT;
   const slots = Math.max(parkedInit.length, active - 1);
   G.belt.recolor(designBelt(parkedInit, order, slots, rnd));
+  sfx.shuffle();
   G.plan = order.map((v) => v.id);
   G.boosters.shuffle--;
   refreshBoosters();
@@ -1051,6 +1217,7 @@ function useArrange() {
   }
   G.occ = buildOccupancy(G.vehicles.filter((v) => v.state === 'grid'));
   G.arrangeT = 0.95;
+  sfx.arrange();
   G.boosters.arrange--;
   refreshBoosters();
   return true;
@@ -1061,7 +1228,26 @@ ui.bShuffle.addEventListener('click', () => G.phase === 'play' && useShuffle());
 ui.bArrange.addEventListener('click', () => G.phase === 'play' && useArrange());
 
 ui.restart.addEventListener('click', () => { paused = false; ui.pause.classList.remove('on'); G && startLevel(G.n); });
-ui.pause.addEventListener('click', () => { paused = !paused; ui.pause.classList.toggle('on', paused); });
+ui.pause.addEventListener('click', () => { paused = !paused; ui.pause.classList.toggle('on', paused); audio.setPaused(paused); });
+ui.restart.addEventListener('click', () => audio.setPaused(false));
+
+// ---- suono e tema ----
+const unlockAudio = () => audio.unlock();
+for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) window.addEventListener(ev, unlockAudio, { passive: true });
+document.addEventListener('visibilitychange', () => audio.setPaused(document.hidden || paused));
+const sndBtn = document.getElementById('snd');
+const paintSnd = () => { sndBtn.textContent = audio.isMuted() ? '🔇' : '🔊'; sndBtn.classList.toggle('off', audio.isMuted()); };
+sndBtn.addEventListener('click', () => { audio.setMuted(!audio.isMuted()); paintSnd(); });
+paintSnd();
+document.getElementById('thm').addEventListener('click', () => {
+  applyTheme(themeName === 'rock' ? 'sakura' : 'rock');
+  if (G) startLevel(G.n); // ricostruisce plancia e anello con i colori del tema
+});
+// tocco su qualunque pulsante (tranne i booster, che hanno un loro suono)
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('button');
+  if (b && !b.classList.contains('boost') && b.id !== 'snd') sfx.tap();
+});
 
 // ---------------------------------------------------------------------------
 // Camera
@@ -1148,12 +1334,17 @@ function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
   if (!paused) update(dt);
+  if (themeName === 'rock') {
+    const tt = now / 1000;
+    for (const b of beams) b.rotation.z = Math.sin(tt * 0.6 + b.userData.ph) * 0.35, b.rotation.x = Math.cos(tt * 0.45 + b.userData.ph) * 0.12;
+  }
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 
 const params = new URLSearchParams(location.search);
 const startN = parseInt(params.get('level') || localStorage.getItem('trafficLevel') || '1', 10) || 1;
+applyTheme(themeName);
 startLevel(startN);
 requestAnimationFrame(frame);
 
@@ -1163,6 +1354,8 @@ window.__game = {
   tap: (id) => tapVehicle(id),
   start: (n) => startLevel(n),
   pathClear: (id, occ) => isPathClear(G.vehicles[id], occ, G.level.cols, G.level.rows),
+  audio,
+  applyTheme: (n) => { applyTheme(n); G && startLevel(G.n); },
   boost: (name) => ({ vip: useVip, shuffle: useShuffle, arrange: useArrange })[name](),
   step: (dt, n = 1) => { for (let i = 0; i < n; i++) update(dt); },
 };

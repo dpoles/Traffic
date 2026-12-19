@@ -24,6 +24,26 @@
   #next { display: flex; align-items: center; gap: 6px; width: 46px; height: 46px; justify-content: center; border-radius: 14px; background: rgba(255,255,255,.85); box-shadow: 0 4px 0 rgba(0,0,0,.15); flex-direction: column; font-size: 9px; font-weight: 800; color: #555; line-height: 1; }
   #next i { display: block; width: 22px; height: 22px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.2); background: #ccc; }
   #level { pointer-events: auto; cursor: pointer; }
+  #side { position: absolute; top: 64px; left: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .btn.sm { width: 40px; height: 40px; border-radius: 12px; font-size: 19px; padding: 0; line-height: 40px; }
+  .btn.sm.off { background: linear-gradient(#b7bccb, #8f95a8); box-shadow: 0 4px 0 #6c7288, 0 6px 10px rgba(0,0,0,.25); }
+  /* tema rock */
+  body.rock, body.rock html { background: #07060d; }
+  .rock .btn, .rock .boost { background: linear-gradient(#ff4a5e, #c9102a); box-shadow: 0 4px 0 #7d0a1a, 0 6px 10px rgba(0,0,0,.4); }
+  .rock .boost { box-shadow: 0 5px 0 #7d0a1a, 0 8px 12px rgba(0,0,0,.4); }
+  .rock .btn.sm.off { background: linear-gradient(#5d5d6e, #3b3b48); box-shadow: 0 4px 0 #22222b; }
+  .rock .boost:disabled { background: linear-gradient(#5d5d6e, #3b3b48); box-shadow: 0 5px 0 #22222b; }
+  .rock #level b { background: linear-gradient(#fff27a, #ffb000); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 0 1px #5a0010) drop-shadow(0 0 1px #5a0010) drop-shadow(0 2px 0 rgba(224,25,47,.9)); }
+  .rock #level .fl { filter: drop-shadow(0 0 6px #ffd21f); }
+  .rock #next { background: rgba(30,28,40,.9); color: #ddd; }
+  .rock .card { background: #1d1b27; color: #eee; border: 2px solid #e0192f; }
+  .rock .card h2 { color: #ffd21f; text-shadow: 0 2px 0 #7d0a1a; }
+  .rock .card p { color: #c8c6d4; }
+  .rock .card button { background: linear-gradient(#ff4a5e, #c9102a); box-shadow: 0 5px 0 #7d0a1a; }
+  .rock .card button.alt { background: linear-gradient(#ffd21f, #e08a00); box-shadow: 0 4px 0 #8a5200; color: #2a1a00; }
+  .rock #lv-grid button { background: linear-gradient(#ff4a5e, #c9102a); box-shadow: 0 4px 0 #7d0a1a; }
+  .rock #lv-grid button.done { background: linear-gradient(#ffd21f, #e08a00); box-shadow: 0 4px 0 #8a5200; color: #2a1a00; }
+  .rock #lv-grid button:disabled { background: linear-gradient(#5d5d6e, #3b3b48); box-shadow: 0 4px 0 #22222b; }
   #levels { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(30,20,60,.6); z-index: 5; }
   #levels.show { display: flex; }
   #levels .card { width: 90%; max-height: 82%; display: flex; flex-direction: column; padding: 18px 14px 16px; }
@@ -63,6 +83,10 @@
     <div id="level"><span class="fl">🔥🔥</span><b id="level-t">Livello 1</b></div>
     <button class="btn" id="pause" aria-label="Pausa"><i></i><i></i></button>
     <div id="next" title="Colore del prossimo passeggero">PROSSIMO<i id="next-color"></i></div>
+  </div>
+  <div id="side">
+    <button class="btn sm" id="snd" aria-label="Suono">🔊</button>
+    <button class="btn sm" id="thm" aria-label="Tema">🎸</button>
   </div>
   <div id="hint">Tocca un veicolo: se la strada è libera parte nella direzione della freccia e carica i passeggeri del suo colore.</div>
   <div id="boosters">
