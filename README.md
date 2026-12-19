@@ -42,3 +42,9 @@ npm test        # verifica che ogni livello generato sia risolvibile
 ## Da fare
 
 Slot extra sbloccabili con monete/pubblicità, ricompense per ottenere più booster, meta-gioco, suoni, taratura della difficoltà.
+
+## Livelli e difficoltà
+
+- I livelli sono illimitati e si scelgono toccando il titolo "Livello N" (sbloccati man mano; ogni 5 livelli ce n'è uno "duro", segnato con 🔥).
+- La difficoltà cresce a lungo: griglia fino a 11×12, fino a ~50 veicoli, 3→8 colori, capienze maggiori, più veicoli che si bloccano a vicenda e, dal livello ~25, una soluzione che usa tutti e 5 gli slot (nessun margine).
+- Veicoli: auto (2 celle), bus (3), pullman snodato (4, dal livello 6) e camion (4, dal livello 10), questi ultimi molto capienti.

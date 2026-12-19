@@ -14,16 +14,21 @@ export const COLORS = [
 // len = celle occupate sulla griglia. La capienza (cap) varia da veicolo a veicolo
 // e cresce col livello (vedi capacityFor).
 export const VEHICLE_TYPES = {
-  car: { len: 2 },
-  bus: { len: 3 },
+  car: { len: 2 }, // auto
+  bus: { len: 3 }, // bus
+  coach: { len: 4 }, // pullman snodato (dal livello 6): molto capiente
+  truck: { len: 4 }, // camion con cassone (dal livello 10): il più capiente
 };
 
 // Capienza: a pieno regime le auto portano 12-16 passeggeri e i bus 26-34 (nel gioco originale
 // i contatori arrivano a quasi 40); nei primi livelli molti meno.
 export function capacityFor(type, capMul, rnd) {
-  return type === 'bus'
-    ? 2 * Math.round(8 * capMul) + 4 * Math.floor(rnd() * 3)
-    : 2 * Math.round(4 * capMul) + 2 * Math.floor(rnd() * 3);
+  switch (type) {
+    case 'truck': return 2 * Math.round(11 * capMul) + 4 * Math.floor(rnd() * 3);
+    case 'coach': return 2 * Math.round(9 * capMul) + 4 * Math.floor(rnd() * 3);
+    case 'bus': return 2 * Math.round(8 * capMul) + 4 * Math.floor(rnd() * 3);
+    default: return 2 * Math.round(4 * capMul) + 2 * Math.floor(rnd() * 3);
+  }
 }
 
 export const SLOT_COUNT = 5;
@@ -39,20 +44,30 @@ export function mulberry32(seed) {
   };
 }
 
+// Curva di difficoltà: cresce a lungo (griglia, veicoli, colori, capienze, veicoli che si bloccano a
+// vicenda, slot necessari alla soluzione) e poi continua a salire piano. Ogni 5 livelli c'è un livello "duro".
 export function levelConfig(n) {
   const k = n - 1;
+  const hard = n > 1 && n % 5 === 0;
+  const kk = k + (hard ? 2 : 0); // i livelli duri pesano come due livelli più avanti
+  const lin = (a, b, k0, k1) => a + (b - a) * Math.min(1, Math.max(0, (kk - k0) / (k1 - k0)));
   return {
-    cols: Math.min(11, 5 + Math.floor(k / 2)),
-    rows: Math.min(12, 6 + Math.floor(k / 2)),
-    vehicles: Math.min(46, 8 + k * 3),
-    colors: Math.min(COLORS.length, 3 + Math.floor(k / 2)),
-    busRatio: Math.min(0.45, 0.25 + k * 0.03),
-    capMul: Math.min(1.6, 0.8 + k * 0.07),
+    cols: Math.min(11, 5 + Math.floor(kk / 2)),
+    rows: Math.min(12, 6 + Math.floor(kk / 2)),
+    vehicles: Math.min(50, 8 + kk * 3),
+    colors: Math.min(COLORS.length, 3 + Math.floor(kk / 2)),
+    busRatio: Math.min(0.4, 0.2 + kk * 0.02),
+    coachRatio: kk >= 5 ? lin(0.04, 0.16, 5, 40) : 0,
+    truckRatio: kk >= 9 ? lin(0.03, 0.14, 9, 50) : 0,
+    capMul: Math.min(2, 0.8 + kk * 0.05),
     // quota dei passeggeri che all'inizio sta sull'anello: più è bassa, più i colori giusti sono lontani
-    ringShare: Math.max(0.3, 0.55 - 0.025 * k),
-    // quanti slot servono al minimo per la soluzione "di progetto":
-    // più è basso, più il livello è permissivo
-    designSlots: Math.min(SLOT_COUNT - 1, 3 + Math.floor(k / 4)),
+    ringShare: Math.max(0.22, 0.55 - 0.02 * kk),
+    // quanti slot servono al minimo per la soluzione "di progetto": 3 nei primi livelli, 5 (nessun margine)
+    // dal livello ~25; più è alto, più il livello è severo
+    designSlots: Math.min(SLOT_COUNT, 3 + Math.floor(kk / 8)),
+    // probabilità che un veicolo inserito debba bloccarne un altro: catene di dipendenze più lunghe
+    blockBias: lin(0, 0.85, 3, 40),
+    hard,
   };
 }
 
@@ -214,7 +229,8 @@ function tryGenerate(n, seed) {
   const occ = new Map();
 
   for (let attempt = 0; attempt < 4000 && placed.length < cfg.vehicles; attempt++) {
-    const type = rnd() < cfg.busRatio ? 'bus' : 'car';
+    const r = rnd();
+    const type = r < cfg.truckRatio ? 'truck' : r < cfg.truckRatio + cfg.coachRatio ? 'coach' : r < cfg.truckRatio + cfg.coachRatio + cfg.busRatio ? 'bus' : 'car';
     const { len } = VEHICLE_TYPES[type];
     const cap = capacityFor(type, cfg.capMul, rnd);
     const horiz = rnd() < 0.5;
@@ -228,6 +244,12 @@ function tryGenerate(n, seed) {
     if (vehicleCells(v).some(([cx, cy]) => occ.has(cx + ',' + cy))) continue;
     // il veicolo deve poter uscire quando tutti quelli inseriti prima di lui sono ancora in griglia
     if (!isPathClear(v, occ, cols, rows)) continue;
+    // più il livello è alto, più si preferiscono veicoli che bloccano l'uscita di altri già inseriti
+    if (cfg.blockBias > 0 && placed.length > 3 && rnd() < cfg.blockBias) {
+      const mine = new Set(vehicleCells(v).map(([cx, cy]) => cx + ',' + cy));
+      const blocks = placed.some((o) => pathCells(o, cols, rows).some(([cx, cy]) => mine.has(cx + ',' + cy)));
+      if (!blocks) continue;
+    }
     placed.push(v);
     for (const [cx, cy] of vehicleCells(v)) occ.set(cx + ',' + cy, v.id);
   }

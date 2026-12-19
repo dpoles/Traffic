@@ -23,6 +23,17 @@
   #next { position: absolute; top: 64px; right: 12px; }
   #next { display: flex; align-items: center; gap: 6px; width: 46px; height: 46px; justify-content: center; border-radius: 14px; background: rgba(255,255,255,.85); box-shadow: 0 4px 0 rgba(0,0,0,.15); flex-direction: column; font-size: 9px; font-weight: 800; color: #555; line-height: 1; }
   #next i { display: block; width: 22px; height: 22px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.2); background: #ccc; }
+  #level { pointer-events: auto; cursor: pointer; }
+  #levels { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(30,20,60,.6); z-index: 5; }
+  #levels.show { display: flex; }
+  #levels .card { width: 90%; max-height: 82%; display: flex; flex-direction: column; padding: 18px 14px 16px; }
+  #lv-grid { overflow-y: auto; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 6px 4px 12px; margin-bottom: 8px; }
+  #lv-grid button { padding: 0; height: 48px; border-radius: 14px; font-size: 18px; box-shadow: 0 4px 0 #0e7a37; position: relative; }
+  #lv-grid button.done { background: linear-gradient(#5db4ff, #2f86f0); box-shadow: 0 4px 0 #1b5cb3; }
+  #lv-grid button.hard { outline: 3px solid #ff7a1a; }
+  #lv-grid button.hard::after { content: '🔥'; position: absolute; top: -9px; right: -6px; font-size: 13px; }
+  #lv-grid button.cur { outline: 3px solid #7b2ff7; }
+  #lv-grid button:disabled { background: linear-gradient(#b7bccb, #8f95a8); box-shadow: 0 4px 0 #6c7288; color: #e8eaf2; cursor: default; }
   #hint { position: absolute; left: 50%; top: 44%; transform: translateX(-50%); background: rgba(40,30,70,.82); color: #fff; padding: 10px 16px; border-radius: 14px; font-size: 15px; text-align: center; width: 84%; opacity: 0; transition: opacity .4s; pointer-events: none; }
   #hint.show { opacity: 1; }
   #overlay { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(30,20,60,.55); }
@@ -59,6 +70,7 @@
     <button class="boost" id="b-arrange"><span class="ico">🔀</span>Disporre<span class="count">1</span></button>
     <button class="boost" id="b-shuffle"><span class="ico">🎲</span>Mescola<span class="count">1</span></button>
   </div>
+  <div id="levels"><div class="card"><h2>Livelli</h2><div id="lv-grid"></div><button class="alt" id="lv-close">Chiudi</button></div></div>
   <div id="overlay"><div class="card"><h2 id="ov-title"></h2><p id="ov-text"></p><div id="ov-extra"></div><button id="ov-btn"></button></div></div>
 </div>
 <script>

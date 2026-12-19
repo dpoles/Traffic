@@ -35,7 +35,8 @@ const ROAD_Z = 0.95; // corsia davanti agli slot
 const GRID_TOP = 2.7; // z del bordo superiore della griglia
 let paused = false;
 // la griglia è ruotata di qualche grado ("a sghembo") come nel gioco originale
-const GRID_ROT = 0.2;
+const GRID_ROT = -0.2;
+const SLOT_ROT = 0.2; // gli slot (e i veicoli parcheggiati) pendono dal lato opposto, come nel gioco originale
 const gridCenter = new THREE.Vector3();
 const gridToWorld = (p, out = new THREE.Vector3()) => {
   const c = Math.cos(GRID_ROT), sn = Math.sin(GRID_ROT);
@@ -172,7 +173,8 @@ function makeVehicleMesh(v) {
   const L = v.len - 0.06;
   const W = 0.92;
   const mat = mats[v.color];
-  const isBus = v.type === 'bus';
+  const isTruck = v.type === 'truck';
+  const isBus = v.type === 'bus' || v.type === 'coach';
   const wheelY = 0.15;
   let topY;
 
@@ -188,6 +190,38 @@ function makeVehicleMesh(v) {
     wind.position.set(L / 2 - 0.02, wheelY + bodyH * 0.7, 0);
     g.add(wind);
     topY = wheelY + bodyH - 0.02;
+    if (v.type === 'coach') {
+      // pullman snodato: giunto a soffietto al centro e finestrini per tutta la lunghezza
+      const joint = new THREE.Mesh(new RoundedBoxGeometry(0.16, bodyH * 0.9, W * 0.96, 2, 0.05), wheelMat);
+      joint.position.set(0, wheelY + bodyH / 2 - 0.02, 0);
+      g.add(joint);
+      const stripe = new THREE.Mesh(new RoundedBoxGeometry(L * 0.96, 0.07, W + 0.02, 2, 0.02), std(0xffffff, { roughness: 0.4 }));
+      stripe.position.set(0, wheelY + bodyH * 0.3, 0);
+      g.add(stripe);
+    }
+    // botole sul tetto
+    for (const k of [-0.28, 0.12]) {
+      const hatch = new THREE.Mesh(new RoundedBoxGeometry(0.3, 0.05, 0.3, 2, 0.02), std(0xffffff, { roughness: 0.4, transparent: true, opacity: 0.55 }));
+      hatch.position.set(L * k, topY + 0.02, 0);
+      g.add(hatch);
+    }
+  } else if (isTruck) {
+    // camion: motrice davanti e grande cassone dietro
+    const cabL = L * 0.26;
+    const cab = new THREE.Mesh(new RoundedBoxGeometry(cabL, 0.78, W, 4, 0.14), mat);
+    cab.position.set(L / 2 - cabL / 2, wheelY + 0.37, 0);
+    g.add(cab);
+    const cabWin = new THREE.Mesh(new RoundedBoxGeometry(cabL * 0.5, 0.26, W + 0.03, 3, 0.05), glassMat);
+    cabWin.position.set(L / 2 - cabL * 0.4, wheelY + 0.58, 0);
+    g.add(cabWin);
+    const boxL = L - cabL - 0.08;
+    const box = new THREE.Mesh(new RoundedBoxGeometry(boxL, 1.1, W + 0.04, 4, 0.1), std(0xf2f3fb, { roughness: 0.5 }));
+    box.position.set(-L / 2 + boxL / 2, wheelY + 0.53, 0);
+    g.add(box);
+    const band = new THREE.Mesh(new RoundedBoxGeometry(boxL + 0.02, 0.34, W + 0.07, 3, 0.06), mat);
+    band.position.set(-L / 2 + boxL / 2, wheelY + 0.9, 0);
+    g.add(band);
+    topY = wheelY + 1.08;
   } else {
     const bodyH = 0.62;
     const body = new THREE.Mesh(new RoundedBoxGeometry(L, bodyH, W, 4, 0.12), mat);
@@ -224,8 +258,8 @@ function makeVehicleMesh(v) {
 
   // freccia sul tetto
   const arrow = new THREE.Mesh(arrowGeo, arrowMat);
-  arrow.position.set(isBus ? 0 : -L * 0.06, topY + 0.012, 0);
-  arrow.scale.setScalar(isBus ? 1.25 : 1.0);
+  arrow.position.set(isTruck ? -L * 0.2 : isBus ? 0 : -L * 0.06, topY + 0.012, 0);
+  arrow.scale.setScalar(isTruck ? 1.15 : isBus ? 1.25 : 1.0);
   arrow.userData.vehicleId = v.id;
   g.add(arrow);
 
@@ -351,12 +385,14 @@ for (let i = 0; i < DISPLAY_SLOTS; i++) {
   const locked = i >= TOTAL_SLOTS;
   const border = addPlane(SLOT_W + 0.1, SLOT_LEN + 0.1, SLOT_X(i), SLOT_Z, vip ? 0xffc233 : locked ? 0x6fcf8a : 0xc9cadb, 0.012, true, 0.16);
   const fill = addPlane(SLOT_W, SLOT_LEN, SLOT_X(i), SLOT_Z, locked ? 0x7f8c9a : 0x737489, 0.02, true, 0.13);
+  border.rotation.y = fill.rotation.y = SLOT_ROT;
   if (locked) {
     const plus = new THREE.Mesh(
       new THREE.PlaneGeometry(0.7, 0.7).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ map: labelTexture('+', '#6fe08c'), transparent: true })
     );
     plus.position.set(SLOT_X(i), 0.03, SLOT_Z);
+    plus.rotation.y = SLOT_ROT;
     scene.add(plus);
     continue;
   }
@@ -367,6 +403,7 @@ for (let i = 0; i < DISPLAY_SLOTS; i++) {
       new THREE.MeshBasicMaterial({ map: labelTexture('VIP', '#ffc233'), transparent: true })
     );
     m.label.position.set(SLOT_X(i), 0.03, SLOT_Z);
+    m.label.rotation.y = SLOT_ROT;
     scene.add(m.label);
   }
   slotMeshes.push(m);
@@ -424,6 +461,10 @@ const cellZ = (r) => GRID_TOP + (r + 0.5) * CELL;
 const ui = {
   level: document.getElementById('level-t'),
   pause: document.getElementById('pause'),
+  levelBtn: document.getElementById('level'),
+  levels: document.getElementById('levels'),
+  lvGrid: document.getElementById('lv-grid'),
+  lvClose: document.getElementById('lv-close'),
   restart: document.getElementById('restart'),
   overlay: document.getElementById('overlay'),
   title: document.getElementById('ov-title'),
@@ -449,12 +490,14 @@ function clearLevel() {
 function startLevel(n) {
   clearLevel();
   localStorage.setItem('trafficLevel', String(n));
+  unlockLevel(n);
   const lvl = generateLevel(n);
   buildBoard(lvl.cols, lvl.rows);
 
   const vehicles = lvl.vehicles.map((src) => {
     const v = { ...src, state: 'grid', boarded: 0, reserved: 0, slot: -1, seq: -1, shake: 0, anim: null };
     v.mesh = makeVehicleMesh(v);
+    v.psc = Math.min(PARK_SC, (SLOT_LEN - 0.15) / (v.len - 0.06));
     const cells = vehicleCells(v);
     const cx = cells.reduce((s, c) => s + cellX(c[0], lvl.cols), 0) / cells.length;
     const cz = cells.reduce((s, c) => s + cellZ(c[1]), 0) / cells.length;
@@ -732,11 +775,11 @@ function update(dt) {
       m.position.copy(tmp);
       v.heading = angleLerp(v.heading, h, Math.min(1, dt * 14));
       m.rotation.y = v.heading;
-      m.scale.setScalar(m.scale.x + (PARK_SC - m.scale.x) * Math.min(1, dt * 3));
+      m.scale.setScalar(m.scale.x + (v.psc - m.scale.x) * Math.min(1, dt * 3));
       if (a.d >= a.total) {
         v.state = 'parked';
         m.position.set(SLOT_X(v.slot), 0, SLOT_Z);
-        v.heading = Math.PI / 2; // frontale verso il nastro (−z)
+        v.heading = Math.PI / 2 + SLOT_ROT; // frontale verso il nastro (−z), inclinato come lo slot
         m.rotation.y = v.heading;
         m.userData.arrow.visible = false;
         m.userData.badge.sprite.visible = true;
@@ -757,8 +800,8 @@ function update(dt) {
       a.smokeT -= dt;
       if (a.smokeT <= 0 && a.d < a.total - 0.5) {
         a.smokeT = 0.035;
-        const bx = m.position.x - Math.cos(v.heading) * 0.55 * PARK_SC * 2;
-        const bz = m.position.z + Math.sin(v.heading) * 0.55 * PARK_SC * 2;
+        const bx = m.position.x - Math.cos(v.heading) * 0.55 * v.psc * 2;
+        const bz = m.position.z + Math.sin(v.heading) * 0.55 * v.psc * 2;
         spawnSmoke(bx, bz, 2, 0.6);
       }
       if (a.d >= a.total) {
@@ -795,8 +838,8 @@ function update(dt) {
     if (v.pop > 0) {
       v.pop -= dt;
       const t = Math.max(0, v.pop) / 0.28;
-      m.scale.setScalar(PARK_SC * (1 + Math.sin(t * Math.PI) * 0.12));
-      if (v.pop <= 0) m.scale.setScalar(PARK_SC);
+      m.scale.setScalar(v.psc * (1 + Math.sin(t * Math.PI) * 0.12));
+      if (v.pop <= 0) m.scale.setScalar(v.psc);
     }
   }
 
@@ -847,6 +890,7 @@ function checkEnd(dt) {
     refreshBoosters();
     const gameRef = G;
     setTimeout(() => {
+      unlockLevel(G.n + 1);
       if (G === gameRef) showOverlay('Livello completato!', 'Tutti i passeggeri sono a bordo.', 'Avanti', () => startLevel(G.n + 1));
     }, 500);
     return;
@@ -871,6 +915,32 @@ function checkEnd(dt) {
   }
   G.loseTimer = 0;
 }
+
+// ---- selezione livelli ----
+const LEVELS_SHOWN = 60;
+const maxUnlocked = () => parseInt(localStorage.getItem('trafficMax') || '1', 10) || 1;
+function unlockLevel(n) {
+  if (n > maxUnlocked()) localStorage.setItem('trafficMax', String(n));
+}
+function openLevels() {
+  const max = Math.max(maxUnlocked(), G ? G.n : 1);
+  ui.lvGrid.innerHTML = '';
+  for (let n = 1; n <= Math.max(LEVELS_SHOWN, max + 5); n++) {
+    const b = document.createElement('button');
+    b.textContent = String(n);
+    if (n < max) b.classList.add('done');
+    if (n > 1 && n % 5 === 0) b.classList.add('hard');
+    if (G && n === G.n) b.classList.add('cur');
+    b.disabled = n > max;
+    b.onclick = () => { ui.levels.classList.remove('show'); ui.overlay.classList.remove('show'); paused = false; ui.pause.classList.remove('on'); startLevel(n); };
+    ui.lvGrid.appendChild(b);
+  }
+  ui.levels.classList.add('show');
+  const cur = ui.lvGrid.querySelector('.cur');
+  if (cur) cur.scrollIntoView({ block: 'center' });
+}
+ui.levelBtn.addEventListener('click', openLevels);
+ui.lvClose.addEventListener('click', () => ui.levels.classList.remove('show'));
 
 function showOverlay(title, text, btn, action, extras = []) {
   ui.title.textContent = title;
