@@ -19,19 +19,22 @@ import {
 // ---------------------------------------------------------------------------
 // Layout del mondo (unità = 1 cella della griglia)
 // ---------------------------------------------------------------------------
-const CELL = 0.82; // cella della griglia (più piccola della scala dei veicoli, come nel video)
-const GRID_SC = 0.82; // scala dei veicoli parcheggiati in griglia
+const CELL = 0.7; // cella della griglia (più piccola della scala dei veicoli, come nel video)
+const GRID_SC = 0.7; // scala dei veicoli parcheggiati in griglia
 const TOTAL_SLOTS = SLOT_COUNT + 1; // indice 0 = slot VIP (sbloccabile col booster), 1..5 = slot normali
 const RUN_SPEED = 6.5; // velocità dei passeggeri che corrono verso il veicolo
 const BOARD_INTERVAL = 0.05; // intervallo minimo tra due passeggeri che salgono
 const BOOSTER_USES = 1; // usi di ogni booster per livello
-const SLOT_X = (i) => (i - (TOTAL_SLOTS - 1) / 2) * 1.55;
-const SLOT_Z = -0.7;
-const SLOT_LEN = 3.2;
-const SLOT_W = 1.2;
-const ROAD_Z = 1.5; // corsia davanti agli slot
-const GRID_TOP = 2.4; // z del bordo superiore della griglia
-const GATE = new THREE.Vector3(0, 0, -3.7); // punto di uscita dei passeggeri
+const DISPLAY_SLOTS = 9; // 6 giocabili (VIP + 5) e 3 bloccati con il "+", come nel gioco originale
+const SLOT_X = (i) => (i - (DISPLAY_SLOTS - 1) / 2) * 0.98;
+const SLOT_Z = -0.95;
+const SLOT_LEN = 1.9;
+const SLOT_W = 0.84;
+const PARK_SC = 0.62; // scala dei veicoli una volta nello slot
+const ROAD_Z = 0.95; // corsia davanti agli slot
+const GRID_TOP = 2.1; // z del bordo superiore della griglia
+let paused = false;
+const GATE = new THREE.Vector3(0, 0, -3.0); // punto di uscita dei passeggeri
 
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -112,7 +115,12 @@ const personGeo = (() => {
   add(sphere(0.055), 0.065, 0.06, 0.06, 1, 1, 1.1, [0.5, 0.68]);
   add(sphere(0.05), -0.14, 0.22, 0.03, 1, 1.2, 1, [0.62, 0.85]); // braccia
   add(sphere(0.05), 0.14, 0.22, 0.03, 1, 1.2, 1, [0.62, 0.85]);
-  return mergeGeometries(parts);
+  const merged = mergeGeometries(parts);
+  // la camera guarda quasi dall'alto: il corpo scivola verso il basso dello schermo (+z) per restare visibile sotto la testa
+  const pp = merged.getAttribute('position');
+  for (let i = 0; i < pp.count; i++) pp.setZ(i, pp.getZ(i) + (0.42 - pp.getY(i)) * 0.55);
+  merged.computeVertexNormals();
+  return merged;
 })();
 
 // ---------------------------------------------------------------------------
@@ -148,19 +156,19 @@ function makeBadge(hex) {
 
 function makeVehicleMesh(v) {
   const g = new THREE.Group();
-  const L = v.len - 0.1;
-  const W = 0.8;
+  const L = v.len - 0.06;
+  const W = 0.92;
   const mat = mats[v.color];
   const isBus = v.type === 'bus';
   const wheelY = 0.15;
   let topY;
 
   if (isBus) {
-    const bodyH = 0.62;
+    const bodyH = 0.85;
     const body = new THREE.Mesh(new RoundedBoxGeometry(L, bodyH, W, 4, 0.14), mat);
     body.position.y = wheelY + bodyH / 2 - 0.02;
     g.add(body);
-    const win = new THREE.Mesh(new RoundedBoxGeometry(L * 0.74, 0.2, W + 0.03, 3, 0.06), glassMat);
+    const win = new THREE.Mesh(new RoundedBoxGeometry(L * 0.74, 0.26, W + 0.03, 3, 0.06), glassMat);
     win.position.set(-L * 0.06, wheelY + bodyH * 0.72, 0);
     g.add(win);
     const wind = new THREE.Mesh(new RoundedBoxGeometry(0.06, 0.24, W * 0.78, 2, 0.02), glassMat);
@@ -168,17 +176,17 @@ function makeVehicleMesh(v) {
     g.add(wind);
     topY = wheelY + bodyH - 0.02;
   } else {
-    const bodyH = 0.34;
+    const bodyH = 0.5;
     const body = new THREE.Mesh(new RoundedBoxGeometry(L, bodyH, W, 4, 0.12), mat);
     body.position.y = wheelY + bodyH / 2 - 0.02;
     g.add(body);
-    const cab = new THREE.Mesh(new RoundedBoxGeometry(L * 0.52, 0.26, W * 0.86, 4, 0.1), mat);
-    cab.position.set(-L * 0.06, wheelY + bodyH + 0.1, 0);
+    const cab = new THREE.Mesh(new RoundedBoxGeometry(L * 0.52, 0.38, W * 0.86, 4, 0.12), mat);
+    cab.position.set(-L * 0.06, wheelY + bodyH + 0.14, 0);
     g.add(cab);
-    const win = new THREE.Mesh(new RoundedBoxGeometry(L * 0.46, 0.16, W * 0.9, 3, 0.05), glassMat);
-    win.position.set(-L * 0.06, wheelY + bodyH + 0.12, 0);
+    const win = new THREE.Mesh(new RoundedBoxGeometry(L * 0.46, 0.22, W * 0.9, 3, 0.05), glassMat);
+    win.position.set(-L * 0.06, wheelY + bodyH + 0.17, 0);
     g.add(win);
-    topY = wheelY + bodyH + 0.23;
+    topY = wheelY + bodyH + 0.33;
   }
   // ruote e fari
   for (const sx of [-0.3, 0.3]) {
@@ -204,7 +212,7 @@ function makeVehicleMesh(v) {
   // freccia sul tetto
   const arrow = new THREE.Mesh(arrowGeo, arrowMat);
   arrow.position.set(isBus ? 0 : -L * 0.06, topY + 0.012, 0);
-  arrow.scale.setScalar(isBus ? 1.15 : 0.9);
+  arrow.scale.setScalar(isBus ? 1.25 : 1.0);
   arrow.userData.vehicleId = v.id;
   g.add(arrow);
 
@@ -247,8 +255,68 @@ function addPlane(w, d, x, z, color, y = 0, receive = true, radius = 0) {
 
 // Terra: parte alta rosa (giardino), parte bassa lavanda (parcheggio)
 addPlane(60, 60, 0, -20, 0xf0c9d6, -0.02);
-addPlane(60, 40, 0, 15.7, 0xc6c9e6, -0.015); // parcheggio: da z=-4.3 in giù
-addPlane(13, 6.4, 0, -1.1, 0x6e7189, 0.0, true, 0.5); // asfalto slot (fascia sottile, come nell'originale)
+addPlane(60, 40, 0, 17, 0xc6c9e6, -0.015); // parcheggio: da z=-4.3 in giù
+addPlane(40, 4.7, 0, -0.65, 0x8a8ba0, 0.0, true, 0); // asfalto slot, a tutta larghezza
+addPlane(40, 0.16, 0, 1.7, 0xb9bacd, 0.004, true, 0); // cordolo chiaro
+
+// Giardino giapponese: ciliegi, lanterna, fontana di bambù e petali sul prato
+function makeSakura(x, z, sc) {
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 1.1, 8), std(0x8a5a44));
+  trunk.position.y = 0.5;
+  g.add(trunk);
+  const pinks = [0xffb7d1, 0xff9ec3, 0xffc6dc, 0xf88fb8];
+  const blobs = [[0, 1.6, 0, 1.15], [-0.75, 1.25, 0.2, 0.8], [0.8, 1.3, -0.1, 0.85], [0.1, 2.15, 0.1, 0.8], [-0.2, 1.4, 0.8, 0.7], [0.3, 1.5, -0.8, 0.7]];
+  blobs.forEach(([bx, by, bz, r], i) => {
+    const b = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), std(pinks[i % 4], { roughness: 0.9 }));
+    b.position.set(bx, by, bz);
+    b.castShadow = true;
+    g.add(b);
+  });
+  g.position.set(x, 0, z);
+  g.scale.setScalar(sc);
+  scene.add(g);
+}
+makeSakura(-5.5, -4.6, 0.75);
+makeSakura(5.6, -5.4, 0.8);
+function makeLantern(x, z) {
+  const g = new THREE.Group();
+  const stone = std(0xc9c6cf, { roughness: 0.8 });
+  const part = (geo, y) => { const m = new THREE.Mesh(geo, stone); m.position.y = y; m.castShadow = true; g.add(m); };
+  part(new THREE.CylinderGeometry(0.3, 0.36, 0.14, 10), 0.07);
+  part(new THREE.CylinderGeometry(0.11, 0.13, 0.5, 8), 0.4);
+  part(new THREE.BoxGeometry(0.46, 0.3, 0.46), 0.8);
+  part(new THREE.ConeGeometry(0.46, 0.28, 4).rotateY(Math.PI / 4), 1.08);
+  g.position.set(x, 0, z);
+  scene.add(g);
+}
+makeLantern(4.55, -3.3);
+(function fountain() {
+  const g = new THREE.Group();
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.7, 0.22, 16), std(0xb8b5c2));
+  rim.position.y = 0.11;
+  const water = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.02, 16), std(0xa9e3c4, { roughness: 0.2 }));
+  water.position.y = 0.23;
+  const bamboo = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.8, 8), std(0x7fbf5a));
+  bamboo.position.set(-0.6, 0.55, 0);
+  g.add(rim, water, bamboo);
+  g.position.set(-4.4, 0, -3.3);
+  scene.add(g);
+})();
+(function petals() {
+  const geo = new THREE.CircleGeometry(0.1, 6).rotateX(-Math.PI / 2).scale(1, 1, 0.65);
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffeef4 });
+  const im = new THREE.InstancedMesh(geo, mat, 60);
+  const rnd = mulberry32(7);
+  const m4 = new THREE.Matrix4();
+  for (let i = 0; i < 60; i++) {
+    m4.makeRotationY(rnd() * 6.28);
+    m4.setPosition((rnd() - 0.5) * 16, 0.005, -3.8 - rnd() * 8);
+    im.setMatrixAt(i, m4);
+  }
+  scene.add(im);
+})();
+
 const slotMeshes = [];
 function labelTexture(text, color) {
   const c = document.createElement('canvas');
@@ -265,10 +333,20 @@ function labelTexture(text, color) {
   t.anisotropy = 4;
   return t;
 }
-for (let i = 0; i < TOTAL_SLOTS; i++) {
+for (let i = 0; i < DISPLAY_SLOTS; i++) {
   const vip = i === 0;
-  const border = addPlane(SLOT_W + 0.14, SLOT_LEN + 0.14, SLOT_X(i), SLOT_Z, vip ? 0xffc233 : 0xd9dcef, 0.012, true, 0.22);
-  const fill = addPlane(SLOT_W, SLOT_LEN, SLOT_X(i), SLOT_Z, 0x585b72, 0.02, true, 0.18);
+  const locked = i >= TOTAL_SLOTS;
+  const border = addPlane(SLOT_W + 0.1, SLOT_LEN + 0.1, SLOT_X(i), SLOT_Z, vip ? 0xffc233 : locked ? 0x6fcf8a : 0xc9cadb, 0.012, true, 0.16);
+  const fill = addPlane(SLOT_W, SLOT_LEN, SLOT_X(i), SLOT_Z, locked ? 0x7f8c9a : 0x737489, 0.02, true, 0.13);
+  if (locked) {
+    const plus = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.7, 0.7).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: labelTexture('+', '#6fe08c'), transparent: true })
+    );
+    plus.position.set(SLOT_X(i), 0.03, SLOT_Z);
+    scene.add(plus);
+    continue;
+  }
   const m = { border, fill, label: null };
   if (vip) {
     m.label = new THREE.Mesh(
@@ -319,7 +397,8 @@ const cellZ = (r) => GRID_TOP + (r + 0.5) * CELL;
 // Stato di gioco
 // ---------------------------------------------------------------------------
 const ui = {
-  level: document.getElementById('level'),
+  level: document.getElementById('level-t'),
+  pause: document.getElementById('pause'),
   restart: document.getElementById('restart'),
   overlay: document.getElementById('overlay'),
   title: document.getElementById('ov-title'),
@@ -486,7 +565,7 @@ const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (!G || G.phase !== 'play' || G.arrangeT > 0) return;
+  if (!G || paused || G.phase !== 'play' || G.arrangeT > 0) return;
   const r = canvas.getBoundingClientRect();
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
@@ -604,7 +683,7 @@ function update(dt) {
       m.position.copy(tmp);
       v.heading = angleLerp(v.heading, h, Math.min(1, dt * 14));
       m.rotation.y = v.heading;
-      if (m.scale.x < 1) m.scale.setScalar(Math.min(1, m.scale.x + dt * 1.6));
+      m.scale.setScalar(m.scale.x + (PARK_SC - m.scale.x) * Math.min(1, dt * 3));
       if (a.d >= a.total) {
         v.state = 'parked';
         m.position.set(SLOT_X(v.slot), 0, SLOT_Z);
@@ -623,7 +702,7 @@ function update(dt) {
       const speed = 2 + a.t * 18;
       m.position.z -= speed * dt;
       const sc = a.t > 0.3 ? Math.max(0, 1 - (a.t - 0.3) / 0.35) : 1;
-      m.scale.setScalar(sc);
+      m.scale.setScalar(PARK_SC * sc);
       if (a.t > 0.65) {
         v.state = 'gone';
         m.visible = false;
@@ -658,8 +737,8 @@ function update(dt) {
     if (v.pop > 0) {
       v.pop -= dt;
       const t = Math.max(0, v.pop) / 0.28;
-      m.scale.setScalar(1 + Math.sin(t * Math.PI) * 0.12);
-      if (v.pop <= 0) m.scale.setScalar(1);
+      m.scale.setScalar(PARK_SC * (1 + Math.sin(t * Math.PI) * 0.12));
+      if (v.pop <= 0) m.scale.setScalar(PARK_SC);
     }
   }
 
@@ -852,12 +931,15 @@ ui.bVip.addEventListener('click', () => G.phase === 'play' && useVip());
 ui.bShuffle.addEventListener('click', () => G.phase === 'play' && useShuffle());
 ui.bArrange.addEventListener('click', () => G.phase === 'play' && useArrange());
 
-ui.restart.addEventListener('click', () => G && startLevel(G.n));
+ui.restart.addEventListener('click', () => { paused = false; ui.pause.classList.remove('on'); G && startLevel(G.n); });
+ui.pause.addEventListener('click', () => { paused = !paused; ui.pause.classList.toggle('on', paused); });
 
 // ---------------------------------------------------------------------------
 // Camera
 // ---------------------------------------------------------------------------
-const PITCH = (60 * Math.PI) / 180;
+// Camera quasi verticale, inclinata "oltre" la verticale come nel gioco originale:
+// il lato alto dello schermo è più vicino all'obiettivo (più grande), quello basso più lontano.
+const TILT = (11 * Math.PI) / 180;
 
 function fitCamera() {
   const w = canvas.clientWidth || window.innerWidth;
@@ -870,17 +952,18 @@ function fitCamera() {
   if (G) {
     const e = G.belt.extents();
     // i rami escono dallo schermo (come nel gioco originale): si inquadra solo la parte vicina all'anello
-    beltMinZ = Math.max(e.minZ, e.ringTopZ - 3.4) - 0.4;
-    beltHalfW = e.halfW + 0.9;
+    beltMinZ = Math.max(e.minZ, e.ringTopZ - 1.7) - 0.3;
+    beltHalfW = e.halfW + 0.35;
   }
-  const halfW = Math.max(cols / 2 + 1.3, 4.6, beltHalfW);
+  const halfW = Math.max((cols * CELL) / 2 + 0.75, beltHalfW, 4.6);
   const zBottom = GRID_TOP + rows * CELL + 1.2;
   const zTop = Math.min(beltMinZ, GATE.z - 3);
   const pts = [
     [-halfW, zTop], [halfW, zTop], [-halfW, zBottom], [halfW, zBottom],
   ].map(([x, z]) => new THREE.Vector3(x, 0, z));
   const tz = (zTop + zBottom) / 2;
-  const dirv = new THREE.Vector3(0, Math.sin(PITCH), Math.cos(PITCH));
+  const dirv = new THREE.Vector3(0, Math.cos(TILT), -Math.sin(TILT));
+  camera.up.set(0, 0, -1);
   const fits = (d, shift) => {
     camera.position.set(0, 0, tz + shift).addScaledVector(dirv, d);
     camera.lookAt(0, 0, tz + shift);
@@ -928,7 +1011,7 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
-  update(dt);
+  if (!paused) update(dt);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }

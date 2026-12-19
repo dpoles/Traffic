@@ -42,9 +42,9 @@ export function mulberry32(seed) {
 export function levelConfig(n) {
   const k = n - 1;
   return {
-    cols: Math.min(9, 5 + Math.floor(k / 2)),
-    rows: Math.min(11, 6 + Math.floor(k / 2)),
-    vehicles: Math.min(34, 8 + k * 2),
+    cols: Math.min(11, 5 + Math.floor(k / 2)),
+    rows: Math.min(12, 6 + Math.floor(k / 2)),
+    vehicles: Math.min(46, 8 + k * 3),
     colors: Math.min(COLORS.length, 3 + Math.floor(k / 2)),
     busRatio: Math.min(0.45, 0.25 + k * 0.03),
     capMul: Math.min(1.6, 0.8 + k * 0.07),

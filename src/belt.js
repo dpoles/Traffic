@@ -11,19 +11,22 @@ import * as THREE from 'three';
 //  - I passeggeri sono disegnati con un'unica InstancedMesh (centinaia di persone, una sola draw call).
 // ---------------------------------------------------------------------------
 
-const ROW_GAP = 0.32; // distanza minima tra le righe lungo l'anello
-const COL_GAP = 0.32; // distanza tra le colonne
-const FEED_GAP = 0.32; // distanza tra le righe nei rami
+const ROW_GAP = 0.4; // distanza minima tra le righe lungo l'anello
+const COL_GAP = 0.4; // distanza tra le colonne
+const FEED_GAP = 0.4; // distanza tra le righe nei rami
 const FEED_ROWS_MAX = 26; // righe massime per ramo
 const MAX_P = 24; // perimetro massimo dell'anello
 const MAX_ROW_GAP = 0.36; // oltre questa spaziatura l'anello sembrerebbe troppo rado
-export const PERSON_SCALE = 1.2;
+export const PERSON_SCALE = 1.4;
 export const RING_SPEED = 1.8; // unità al secondo
+const INJECT_LEAD = 0.35; // l'innesto parte poco prima che la riga passi davanti al ramo
+const INJECT_TIME = 0.55; // durata del salto dal ramo all'anello (s)
+const INJECT_STAGGER = 0.09; // ritardo tra un omino e il successivo
 const GATE_WINDOW = 1.0; // tratto prima del cancello in cui si può salire
-const A_RATIO = 1.5; // rapporto tra semiassi dell'ellisse
+const A_RATIO = 1.75; // rapporto tra semiassi dell'ellisse
 const DENT = 0.9; // quanto il lato superiore dell'anello si incava (forma a cuore)
 const DENT_WIDTH = 0.7;
-const EAR = 0.85; // distanza angolare (rad) dal centro in alto a cui entrano i rami
+const EAR = 0.62; // distanza angolare (rad) dal centro in alto a cui entrano i rami
 
 const laneWidth = (cols) => cols * COL_GAP + 0.4;
 const minPerimeter = (cols) => 6.5 + 2.5 * cols;
@@ -31,17 +34,13 @@ const minPerimeter = (cols) => 6.5 + 2.5 * cols;
 // Dimensiona anello e rami in base al numero di passeggeri.
 // share = quota di passeggeri che sta sull'anello all'inizio (il resto aspetta nei rami)
 export function planRing(total, share = 0.4) {
-  const ringTarget = total <= 16 ? total : Math.max(Math.round(total * share), 14);
-  // meno colonne possibili, purché anello + due rami contengano tutti
-  let cols = 6;
-  for (let c = Math.min(6, 2 + Math.floor(total / 160)); c <= 6; c++) {
-    const ringCap = Math.floor(MAX_P / ROW_GAP) * c;
-    if (ringCap * 0.6 + 2 * FEED_ROWS_MAX * c >= total) { cols = c; break; }
-  }
-  const rows = Math.max(4, Math.ceil(ringTarget / cols), Math.ceil(minPerimeter(cols) / MAX_ROW_GAP));
-  const P = Math.min(Math.max(rows * ROW_GAP, minPerimeter(cols)), MAX_P);
-  const N = Math.min(rows, Math.floor(P / ROW_GAP));
-  return { cols, N, P };
+  // 4 colonne come nel gioco originale; la lunghezza dell'anello dipende da quanti omini ci stanno sopra
+  const cols = 4;
+  const ringTarget = Math.min(total, Math.max(Math.round(total * share), 40));
+  const rows = Math.min(44, Math.max(34, Math.ceil(ringTarget / cols)));
+  const P = rows * ROW_GAP;
+  const N = rows;
+  return { cols, N, P, fill: Math.min(total, N * cols, Math.max(ringTarget, 0)) };
 }
 
 const mkMat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide, ...extra });
@@ -91,7 +90,7 @@ export class Belt {
   build(colors, share = 0.4) {
     this.dispose();
     const T = colors.length;
-    const { cols, N, P } = planRing(T, share);
+    const { cols, N, P, fill } = planRing(T, share);
     this.cols = cols;
     this.N = N;
     this.laneW = laneWidth(cols);
@@ -140,7 +139,8 @@ export class Belt {
     // i primi riempiono l'anello (nell'ordine in cui arriveranno al cancello),
     // poi il ramo sinistro e infine il destro
     this.rows = Array.from({ length: N }, () => new Array(cols).fill(null));
-    const ringCount = Math.min(T, N * cols);
+    this.passedA = new Array(N).fill(false);
+    const ringCount = fill;
     let idx = 0;
     for (let k = N - 1; k >= 0 && idx < ringCount; k--) {
       for (let c = 0; c < cols && idx < ringCount; c++) {
@@ -161,28 +161,35 @@ export class Belt {
 
   _makeFeeder(name, sJ, list) {
     const J = this._ringAt(sJ, new THREE.Vector3());
-    const dir = new THREE.Vector3(Math.sign(J.x) * 0.38, 0, -1).normalize();
+    const dir = new THREE.Vector3(Math.sign(J.x) * 0.1, 0, -1).normalize();
     const perp = new THREE.Vector3(-dir.z, 0, dir.x);
     const rowsF = Math.ceil(list.length / this.cols);
-    const length = rowsF * FEED_GAP + 1.0;
+    // la coda si ferma fuori dall'anello: gli omini non si sovrappongono a chi gira
+    const front = this.laneW / 2 + 0.35;
+    // i rami escono dallo schermo in alto: la coda continua oltre il bordo
+    const length = Math.max(front + rowsF * FEED_GAP + 1.0, 14);
+    // lato: la colonna c del ramo deve stare dallo stesso lato della colonna c dell'anello
+    const a = this._ringAt(sJ - 0.05, new THREE.Vector3()), b = this._ringAt(sJ + 0.05, new THREE.Vector3());
+    const nrm = new THREE.Vector3(-(b.z - a.z), 0, b.x - a.x);
+    const side = Math.sign(perp.dot(nrm)) || 1;
     list.forEach((p, i) => {
       p.where = 'feeder';
       p.feeder = name;
       p.origRow = Math.floor(i / this.cols);
       p.col = i % this.cols;
-      p.sf = 0.5 + p.origRow * FEED_GAP;
+      p.sf = front + p.origRow * FEED_GAP;
     });
-    return { name, sJ, J, dir, perp, length, list };
+    return { name, sJ, J, dir, perp, length, list, front, side };
   }
 
   _feederTarget(f, p) {
-    return 0.5 + (p.origRow - f.list[0].origRow) * FEED_GAP;
+    return f.front + (p.origRow - f.list[0].origRow) * FEED_GAP;
   }
 
   _drawTracks() {
     const w = this.laneW;
     const add = (pts, width, color, y) => {
-      const m = new THREE.Mesh(ribbonGeometry(pts, width), mkMat(color));
+      const m = new THREE.Mesh(ribbonGeometry(pts, width), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
       m.position.y = y;
       m.receiveShadow = true;
       this.scene.add(m);
@@ -191,10 +198,10 @@ export class Belt {
     const ringPts = this.ring.pts.filter((_, i) => i % 3 === 0);
     ringPts.push(this.ring.pts[0].clone());
     const feedPts = (f) => [f.J.clone().addScaledVector(f.dir, -0.4), f.J.clone().addScaledVector(f.dir, f.length)];
-    add(ringPts, w + 0.2, 0xffffff, 0.01);
-    for (const f of this.feeders) add(feedPts(f), w + 0.2, 0xffffff, 0.012);
-    add(ringPts, w, 0xaeb2cc, 0.02);
-    for (const f of this.feeders) add(feedPts(f), w, 0xaeb2cc, 0.022);
+    add(ringPts, w + 0.24, 0xffffff, 0.01);
+    for (const f of this.feeders) add(feedPts(f), w + 0.24, 0xffffff, 0.012);
+    add(ringPts, w, 0x666880, 0.02);
+    for (const f of this.feeders) add(feedPts(f), w, 0x666880, 0.022);
     // linea del cancello
     const gate = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.3, 0.14).rotateX(-Math.PI / 2), mkMat(0xffc933));
     gate.position.set(0, 0.03, this.gateZ);
@@ -250,8 +257,14 @@ export class Belt {
         const sPrev = this.rowS(k, prevTheta);
         const sNow = this.rowS(k);
         // alimentazione: il primo ramo incontrato riempie i vuoti
+        if (sNow < sPrev) this.passedA[k] = false; // nuovo giro: ripassa dal cancello
         for (const f of this.feeders) {
-          if (this._crossed(sPrev, sNow, f.sJ)) this._inject(k, f);
+          if (this._crossed(sPrev, sNow, f.sJ - INJECT_LEAD)) {
+            // il ramo destro riempie solo le righe che hanno già incontrato il sinistro in questo giro
+            if (f.name === 'L') this.passedA[k] = true;
+            else if (!this.passedA[k]) continue;
+            this._inject(k, f);
+          }
         }
         // imbarco al cancello
         if (this.P - sNow <= GATE_WINDOW) {
@@ -267,15 +280,19 @@ export class Belt {
   }
 
   _inject(k, f) {
+    let n = 0;
     for (let c = 0; c < this.cols; c++) {
       if (this.rows[k][c] || !f.list.length) continue;
       const p = f.list.shift();
       p.where = 'ring';
       p.ringRow = k;
       p.ringCol = c;
-      p.tween = { t: 0, from: p.pos.clone() };
+      // salta uno alla volta dal ramo all'anello
+      p.tween = { t: -(n++) * INJECT_STAGGER / INJECT_TIME, from: p.pos.clone() };
       this.rows[k][c] = p;
     }
+    // la coda avanza solo quando chi salta ha lasciato il suo posto
+    if (n) f.hold = Math.max(f.hold || 0, (n - 1) * INJECT_STAGGER + 0.2);
   }
 
   _place(dt) {
@@ -299,10 +316,12 @@ export class Belt {
         const off = (c - (this.cols - 1) / 2) * COL_GAP;
         const x = a.x + nx * off, z = a.z + nz * off;
         if (p.tween) {
-          p.tween.t += dt / 0.3;
-          const e = ease(Math.min(1, p.tween.t));
-          p.pos.set(p.tween.from.x + (x - p.tween.from.x) * e, Math.sin(Math.PI * e) * 0.25, p.tween.from.z + (z - p.tween.from.z) * e);
-          if (p.tween.t >= 1) p.tween = null;
+          p.tween.t += dt / INJECT_TIME;
+          const u = Math.min(1, Math.max(0, p.tween.t));
+          const e = ease(u);
+          p.pos.set(p.tween.from.x + (x - p.tween.from.x) * e, Math.sin(Math.PI * u) * 0.55, p.tween.from.z + (z - p.tween.from.z) * e);
+          p.scale = 1 + Math.sin(Math.PI * u) * 0.12;
+          if (p.tween.t >= 1) { p.tween = null; p.scale = 1; }
         } else {
           p.pos.set(x, 0, z);
         }
@@ -312,9 +331,10 @@ export class Belt {
     // rami
     const k = dt >= 1 ? 1 : 1 - Math.exp(-dt * 9);
     for (const f of this.feeders) {
+      if (f.hold > 0) f.hold -= dt;
       for (const p of f.list) {
-        p.sf += (this._feederTarget(f, p) - p.sf) * k;
-        const off = (p.col - (this.cols - 1) / 2) * COL_GAP;
+        if (!(f.hold > 0)) p.sf += (this._feederTarget(f, p) - p.sf) * k;
+        const off = (p.col - (this.cols - 1) / 2) * COL_GAP * f.side;
         p.pos.set(
           f.J.x + f.dir.x * p.sf + f.perp.x * off,
           0,
