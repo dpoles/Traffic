@@ -22,18 +22,21 @@ import {
 // ---------------------------------------------------------------------------
 // Layout del mondo (unità = 1 cella della griglia)
 // ---------------------------------------------------------------------------
-const CELL = 0.84; // cella della griglia (più piccola della scala dei veicoli, come nel video)
-const GRID_SC = 0.84; // scala dei veicoli parcheggiati in griglia
+// La griglia occupa tutta la larghezza dello schermo (come nel gioco originale): meno colonne = celle e veicoli più grandi.
+const GRID_W = 10.4; // larghezza che la griglia vuole occupare (unità del mondo)
+const CELL_MAX = 1.2;
+let CELL = 1.0; // cella della griglia (impostata in buildBoard)
+let GRID_SC = 1.0; // scala dei veicoli in griglia (= CELL)
 const TOTAL_SLOTS = SLOT_COUNT + 1; // indice 0 = slot VIP (sbloccabile col booster), 1..5 = slot normali
 const RUN_SPEED = 6.5; // velocità dei passeggeri che corrono verso il veicolo
 const BOARD_INTERVAL = 0.05; // intervallo minimo tra due passeggeri che salgono
 const BOOSTER_USES = 1; // usi di ogni booster per livello
-const DISPLAY_SLOTS = 9; // 6 giocabili (VIP + 5) e 3 bloccati con il "+", come nel gioco originale
-const SLOT_X = (i) => (i - (DISPLAY_SLOTS - 1) / 2) * 0.98;
+const DISPLAY_SLOTS = 8; // 6 giocabili (VIP + 5) e 2 bloccati con il "+"
+const SLOT_X = (i) => (i - (DISPLAY_SLOTS - 1) / 2) * 1.3;
 const SLOT_Z = -0.95;
-const SLOT_LEN = 2.35;
-const SLOT_W = 0.88;
-const PARK_SC = 0.78; // scala dei veicoli una volta nello slot
+const SLOT_LEN = 2.1;
+const SLOT_W = 1.16;
+const PARK_SC = 1.0; // scala dei veicoli una volta nello slot
 const ROAD_Z = 0.95; // corsia davanti agli slot
 const GRID_TOP = 2.7; // z del bordo superiore della griglia
 let paused = false;
@@ -175,7 +178,7 @@ function makeBadge(hex) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-  sprite.scale.set(1.3, 0.65, 1);
+  sprite.scale.set(1.5, 0.75, 1);
   sprite.renderOrder = 10;
   const set = (n) => {
     ctx.clearRect(0, 0, 256, 128);
@@ -498,6 +501,7 @@ let boardGroup = null;
 let boardRect = null;
 
 function buildBoard(cols, rows) {
+  CELL = GRID_SC = Math.min(CELL_MAX, GRID_W / cols);
   if (boardGroup) scene.remove(boardGroup);
   boardGroup = new THREE.Group();
   const w = cols * CELL, d = rows * CELL;

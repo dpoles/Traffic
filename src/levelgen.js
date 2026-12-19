@@ -57,17 +57,18 @@ export function levelConfig(n) {
   const kk = k + (hard ? 2 : 0); // i livelli duri pesano come due livelli più avanti
   const lin = (a, b, k0, k1) => a + (b - a) * Math.min(1, Math.max(0, (kk - k0) / (k1 - k0)));
   return {
-    cols: Math.min(11, 5 + Math.floor(kk / 2)),
-    rows: Math.min(12, 6 + Math.floor(kk / 2)),
-    vehicles: Math.min(50, 8 + kk * 3),
+    // griglia al massimo 9×9: i veicoli restano grandi come nel gioco originale e riempiono la larghezza dello schermo
+    cols: Math.min(9, 5 + Math.floor(kk / 4)),
+    rows: Math.min(9, 6 + Math.floor(kk / 4)),
+    vehicles: Math.min(42, 8 + Math.round(kk * 2.4)),
     colors: Math.min(COLORS.length, 3 + Math.floor(kk / 2)),
     vanRatio: Math.min(0.4, 0.2 + kk * 0.02),
-    motoRatio: kk >= 1 ? 0.14 : 0,
+    motoRatio: kk >= 1 ? 0.07 : 0,
     // veicoli jolly (dal livello 8): raccolgono i passeggeri di qualunque colore
     wildCount: kk >= 7 ? Math.min(3, 1 + Math.floor((kk - 7) / 14)) : 0,
     coachRatio: kk >= 5 ? lin(0.04, 0.16, 5, 40) : 0,
     truckRatio: kk >= 9 ? lin(0.03, 0.14, 9, 50) : 0,
-    capMul: Math.min(2, 0.8 + kk * 0.05),
+    capMul: Math.min(2.4, 0.8 + kk * 0.05),
     // quota dei passeggeri che all'inizio sta sull'anello: più è bassa, più i colori giusti sono lontani
     ringShare: Math.max(0.22, 0.55 - 0.02 * kk),
     // quanti slot servono al minimo per la soluzione "di progetto": 3 nei primi livelli, 5 (nessun margine)
@@ -201,10 +202,17 @@ export function rearrange(vehicles, cols, rows, belt, parkedRemaining, rnd = Mat
   }
   const removal = vehicles.slice().sort((a, b) => prio.get(a.id) - prio.get(b.id) || rnd() - 0.5);
 
-  for (let attempt = 0; attempt < 300; attempt++) {
-    // dopo i primi tentativi si rilassa l'ordine: qualche scambio casuale tra veicoli vicini
+  for (let attempt = 0; attempt < 900; attempt++) {
+    // dopo i primi tentativi si rilassa l'ordine: qualche scambio casuale tra veicoli vicini;
+    // se la griglia è molto piena, alla fine si prova con ordini completamente casuali
     const order = removal.slice();
-    const swaps = attempt < 40 ? 0 : Math.min(order.length, Math.floor((attempt - 40) / 10) + 1);
+    if (attempt >= 300) {
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(rnd() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+    }
+    const swaps = attempt >= 300 ? 0 : attempt < 40 ? 0 : Math.min(order.length, Math.floor((attempt - 40) / 10) + 1);
     for (let i = 0; i < swaps; i++) {
       const j = Math.floor(rnd() * (order.length - 1));
       [order[j], order[j + 1]] = [order[j + 1], order[j]];

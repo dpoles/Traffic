@@ -11,13 +11,13 @@ import * as THREE from 'three';
 //  - I passeggeri sono disegnati con un'unica InstancedMesh (centinaia di persone, una sola draw call).
 // ---------------------------------------------------------------------------
 
-const ROW_GAP = 0.44; // distanza minima tra le righe lungo l'anello
-const COL_GAP = 0.44; // distanza tra le colonne
-const FEED_GAP = 0.44; // distanza tra le righe nei rami
+const ROW_GAP = 0.62; // distanza minima tra le righe lungo l'anello
+const COL_GAP = 0.62; // distanza tra le colonne
+const FEED_GAP = 0.62; // distanza tra le righe nei rami
 const FEED_ROWS_MAX = 26; // righe massime per ramo
 const MAX_P = 24; // perimetro massimo dell'anello
 const MAX_ROW_GAP = 0.36; // oltre questa spaziatura l'anello sembrerebbe troppo rado
-export const PERSON_SCALE = 1.55;
+export const PERSON_SCALE = 2.2;
 export const RING_SPEED = 2.1; // unità al secondo
 const RING_HALF = 5.1; // semilarghezza della linea centrale dell'anello
 const INJECT_LEAD = 0.35; // l'innesto parte poco prima che la riga passi davanti al ramo
@@ -25,8 +25,8 @@ const INJECT_TIME = 0.55; // durata del salto dal ramo all'anello (s)
 const INJECT_STAGGER = 0.09; // ritardo tra un omino e il successivo
 const GATE_WINDOW = 1.0; // tratto prima del cancello in cui si può salire
 
-const laneWidth = (cols) => cols * COL_GAP + 0.4;
-const FEED_COLS = 5; // gli omini nei rami stanno su più colonne che sull'anello
+const laneWidth = (cols) => cols * COL_GAP + 0.56;
+const FEED_COLS = 3; // gli omini nei rami stanno su più colonne che sull'anello
 const minPerimeter = (cols) => 6.5 + 2.5 * cols;
 
 // Dimensiona anello e rami in base al numero di passeggeri.
@@ -99,8 +99,9 @@ export class Belt {
     // anello come nel gioco originale: arco in alto sopra un'isola a punta (picca), fascia larga in
     // basso con il cancello al centro; i rami (più larghi) entrano dalle due spalle
     const half = [[0, 0], [-1.2, 0.02], [-2.1, 0.22], [-2.8, 0.75], [-3.0, 1.55], [-3.5, 2.55], [-2.85, 3.1], [-1.75, 3.45], [-0.8, 3.9], [0, 4.1]];
-    const base = half.slice();
-    for (let i = half.length - 2; i >= 1; i--) base.push([-half[i][0], half[i][1]]);
+    const RY = 1.22; // la forma si allunga un po' in verticale: l'isola centrale resta grande anche con la corsia più larga
+    const base = half.map(([x, y]) => [x, y * RY]);
+    for (let i = half.length - 2; i >= 1; i--) base.push([-half[i][0], half[i][1] * RY]);
     const curve = new THREE.CatmullRomCurve3(base.map(([x, y]) => new THREE.Vector3(x, y, 0)), true, 'centripetal');
     const spaced = curve.getSpacedPoints(720);
     let L0 = 0;
@@ -125,7 +126,7 @@ export class Belt {
       }
       return bi;
     };
-    const iA = near(-3.4, this.gateZ - 2.55), iB = near(3.4, this.gateZ - 2.55);
+    const iA = near(-3.4, this.gateZ - 2.55 * RY), iB = near(3.4, this.gateZ - 2.55 * RY);
     this.sA = lens[iA];
     this.sB = lens[iB];
     this.theta = 0;
@@ -241,7 +242,7 @@ export class Belt {
   // bordi in rilievo (bianchi, in 3D) lungo anello e rami, aperti dove i rami entrano e al cancello
   _drawWalls() {
     const w = this.laneW;
-    const T = 0.3, H = 0.5;
+    const T = 0.38, H = 0.6;
     const off = w / 2 + T / 2 - 0.02;
     const offF = this.feedW / 2 + T / 2 - 0.02;
     const runs = [];

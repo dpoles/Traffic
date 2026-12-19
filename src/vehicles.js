@@ -237,7 +237,7 @@ export function buildVehicleBody(v, mats) {
   const g = new THREE.Group();
   const P = new Parts();
   const L = v.len - 0.06;
-  const W = 0.92;
+  const W = 0.97;
   const body = v.wild ? M.pearl : mats[v.color];
   let topY;
   switch (v.type) {

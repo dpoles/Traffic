@@ -12,7 +12,7 @@ Prototipo 3D (HTML + three.js) di un puzzle in stile "parking jam" con passegger
 - Quando un passeggero sale resta un **vuoto** che viaggia con l'anello: il **primo ramo che il vuoto incontra** (prima il sinistro, poi il destro) lo riempie col suo prossimo passeggero.
 - **Vinci** quando tutti i passeggeri sono a bordo. **Perdi** quando tutti gli slot sono occupati e sull'anello non c'è nessun passeggero che possa salire sui veicoli parcheggiati (e i rami non hanno più modo di rifornirlo).
 
-La scala segue il gioco originale: fino a 34 veicoli in una griglia 9×11 e oltre 500 passeggeri piccoli e fitti (anello a forma di cuore con 2-6 passeggeri per fila, rami che escono dallo schermo). I passeggeri sono disegnati con una sola `InstancedMesh`, quindi la folla costa pochissimo.
+La scala segue il gioco originale: griglia fino a 9×9 con veicoli grandi che occupano tutta la larghezza, passeggeri grandi e fitti (anello a 3 colonne, rami da 3 colonne che escono dallo schermo). I passeggeri sono disegnati con una sola `InstancedMesh`, quindi la folla costa pochissimo.
 
 ## Booster (1 uso ciascuno per livello, `BOOSTER_USES` in `src/main.js`)
 
@@ -46,7 +46,7 @@ Slot extra sbloccabili con monete/pubblicità, ricompense per ottenere più boos
 ## Livelli e difficoltà
 
 - I livelli sono illimitati e si scelgono toccando il titolo "Livello N" (sbloccati man mano; ogni 5 livelli ce n'è uno "duro", segnato con 🔥).
-- La difficoltà cresce a lungo: griglia fino a 11×12, fino a ~50 veicoli, 3→8 colori, capienze maggiori, più veicoli che si bloccano a vicenda e, dal livello ~25, una soluzione che usa tutti e 5 gli slot (nessun margine).
+- La difficoltà cresce a lungo: griglia fino a 9×9 (le celle restano grandi), fino a ~42 veicoli, 3→8 colori, capienze maggiori, più veicoli che si bloccano a vicenda e, dal livello ~25, una soluzione che usa tutti e 5 gli slot (nessun margine).
 - Veicoli: moto (1 cella, dal livello 2), auto (2 celle: berlina, utilitaria, sportiva), furgone (3), corriera (4, dal livello 6) e camion (4, dal livello 10), questi ultimi molto capienti. I modelli sono in `src/vehicles.js`.
 
 ## Suoni e tema "Rock"
