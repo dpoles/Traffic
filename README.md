@@ -57,6 +57,7 @@ Slot extra sbloccabili con monete/pubblicità, ricompense per ottenere più boos
 - **Monete** 🪙: a livello superato `10 + 6×stelle difficoltà + 5×stelle prestazione (+15 se 🔥)`; metà se il livello era già stato superato; nulla se si perde. Si parte con 100 monete.
 - **Bonus accumulabili**: i booster non si rigenerano più a ogni livello ma sono un inventario (1 di ciascuno all'inizio, +1 in regalo ogni 3 livelli superati per la prima volta). Il numero è nel badge del pulsante; a zero compare «+» e il tocco apre il **negozio** (anche toccando le monete in alto): VIP 40, Disporre 30, Mescola 30, Torretta 60.
 - Dopo il livello ~16 i parametri "grossi" (griglia 9×9, 36 veicoli) sono al massimo, quindi la difficoltà continua a salire con più colori (fino a 9), catene di veicoli bloccati più lunghe, colori giusti più lontani sull'anello e capienze maggiori. Con un giocatore simulato che sceglie sempre il veicolo che carica più passeggeri, la vittoria passa da quasi sempre (livelli 1-4) a quasi mai (dal ~20).
+- Nessuna lastra sotto la griglia: i veicoli stanno sul piazzale con un'ombra morbida. Dettagli sui veicoli (targhe, maniglie, specchietti, prese d'aria, antenne, nervature del container, luci ambra, paraspruzzi): in `src/vehicles.js`.
 - Icone dei booster: modelli 3D (corona, frecce, dado, torretta) disegnati con three.js in `src/icons.js` e convertiti in immagini all'avvio.
 - Profilo (monete, punteggio, record, inventario) salvato nel browser (`localStorage`, chiave `trafficProfile`). Debug: `__game.profile`, `__game.refill(n)`.
 

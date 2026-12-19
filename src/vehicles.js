@@ -20,6 +20,8 @@ export const M = {
   pearl: std(0xf1edff, { roughness: 0.3 }),
   light: new THREE.MeshStandardMaterial({ color: 0xfff3b0, emissive: 0xffe680, emissiveIntensity: 0.7 }),
   tail: new THREE.MeshStandardMaterial({ color: 0xff3b3b, emissive: 0xb01212, emissiveIntensity: 0.6 }),
+  amber: new THREE.MeshStandardMaterial({ color: 0xffa31a, emissive: 0xff8a00, emissiveIntensity: 0.8 }),
+  plate: std(0xfdfdf2, { roughness: 0.5 }),
   gold: new THREE.MeshBasicMaterial({ color: 0xffc933 }),
   fur: std(0x9c5a28, { roughness: 0.9 }),
   snout: std(0xdba868, { roughness: 0.9 }),
@@ -182,6 +184,21 @@ function car(P, body, L, W, variant, mats, wild) {
     P.box(0.07, 0.05, 0.09, 0.02, body, 0.17 * L, 0.56, Math.sign(z) * (W / 2 + 0.035));
   }
   P.box(0.03, 0.09, 0.28, 0.01, M.dark, L / 2 + 0.008, 0.33, 0);
+  // dettagli: griglia cromata, targhe, scarico, porte con maniglie, specchietti, antenna, prese d'aria
+  P.box(0.035, 0.02, 0.3, 0.008, M.chrome, L / 2 + 0.012, 0.395, 0);
+  P.box(0.02, 0.07, 0.17, 0.01, M.plate, L / 2 + 0.052, 0.22, 0);
+  P.box(0.02, 0.07, 0.17, 0.01, M.plate, -L / 2 - 0.052, 0.22, 0);
+  P.cyl(0.028, 0.028, 0.1, M.chrome, -L / 2 - 0.04, 0.12, 0.26, 0, 0, Math.PI / 2, 8);
+  for (const z of [-1, 1]) {
+    const zz = z * (W / 2 + 0.006);
+    P.box(0.012, 0.22, 0.008, 0.003, M.trim, 0.1 * L, 0.42, zz);
+    P.box(0.012, 0.22, 0.008, 0.003, M.trim, -0.2 * L, 0.42, zz);
+    P.box(0.07, 0.022, 0.014, 0.008, M.chrome, 0.02 * L, 0.46, zz);
+    P.box(0.07, 0.022, 0.014, 0.008, M.chrome, -0.27 * L, 0.46, zz);
+    P.box(0.03, 0.05, 0.03, 0.01, M.dark, 0.17 * L, 0.56, z * (W / 2 + 0.07)); // specchietto
+  }
+  if (variant < 2) P.cyl(0.009, 0.009, 0.24, M.dark, -0.3 * L, topY + 0.07, 0.3, 0, 0, 0.35, 6); // antenna
+  if (variant === 2) for (const z of [-0.18, 0.18]) P.box(L * 0.1, 0.02, 0.06, 0.008, M.dark, 0.31 * L, 0.455, z); // prese d'aria
   for (const sx of [-0.3, 0.3]) for (const sz of [-1, 1]) P.wheel(sx * L, sz * (W / 2 - 0.01), wy);
   if (wild) rainbow(P, mats, 0, 0.29, L * 0.86, W, -0.34 * L, topY, 1, -0.07 * L, L * 0.34, topY - 0.0);
   return topY;
@@ -205,6 +222,19 @@ function van(P, body, L, W, mats, wild) {
   }
   for (const z of [-1, 1]) P.box(0.08, 0.06, 0.1, 0.02, body, 0.2 * L, 0.78, z * (W / 2 + 0.05));
   P.box(0.03, 0.1, 0.34, 0.01, M.dark, L / 2 + 0.008, 0.36, 0);
+  // dettagli: griglia, targhe, portellone posteriore, prese d'aria sul tetto, logo sulle fiancate
+  P.box(0.035, 0.02, 0.36, 0.008, M.chrome, L / 2 + 0.012, 0.43, 0);
+  P.box(0.02, 0.07, 0.17, 0.01, M.plate, L / 2 + 0.052, 0.22, 0);
+  P.box(0.02, 0.08, 0.2, 0.01, M.plate, -L / 2 - 0.052, 0.3, 0);
+  P.box(0.012, 0.66, 0.012, 0.004, M.trim, -L / 2 - 0.004, 0.62, 0);
+  for (const z of [-1, 1]) P.box(0.02, 0.05, 0.05, 0.01, M.chrome, -L / 2 - 0.012, 0.6, z * 0.07);
+  P.cyl(0.028, 0.028, 0.1, M.chrome, -L / 2 - 0.04, 0.14, 0.3, 0, 0, Math.PI / 2, 8);
+  P.box(0.26, 0.05, 0.3, 0.02, M.white, 0.0 * L, 1.07, 0);
+  if (!wild) for (const z of [-1, 1]) {
+    P.cyl(0.13, 0.13, 0.012, M.gold, -0.28 * L, 0.78, z * (W / 2 + 0.008), Math.PI / 2, 0, 0, 20);
+    P.box(0.012, 0.1, 0.012, 0.004, M.dark, -0.28 * L, 0.78, z * (W / 2 + 0.018));
+    P.box(0.07, 0.025, 0.018, 0.008, M.chrome, -0.04 * L, 0.7, z * (W / 2 + 0.012)); // maniglia
+  }
   for (const sx of [-0.31, 0.32]) for (const sz of [-1, 1]) P.wheel(sx * L, sz * (W / 2 - 0.01), 0.19);
   if (wild) rainbow(P, mats, -0.15 * L, 0.4, 0.7 * L, W, -0.4 * L, 1.1, 1, -0.1 * L, 0.5 * L, 1.052);
   return 1.1;
@@ -222,7 +252,20 @@ function coach(P, body, L, W, mats, wild) {
   for (const x of [-0.3 * L, 0, 0.3 * L]) P.box(0.6, 0.24, W * 1.03, 0.04, M.trim, x, 0.33, 0); // bagagliai
   P.box(0.1, 0.12, W * 0.9, 0.04, M.trim, L / 2 - 0.01, 0.2, 0);
   P.box(0.1, 0.12, W * 0.9, 0.04, M.trim, -L / 2 + 0.01, 0.2, 0);
-  P.box(0.03, 0.08, W * 0.5, 0.02, M.light, L / 2, 1.03, 0);
+  P.box(0.03, 0.09, W * 0.62, 0.02, M.amber, L / 2, 1.03, 0); // indicatore di destinazione
+  // dettagli: porta d'ingresso, prese d'aria sul tetto, specchietti, griglia del motore, targhe, ruote con parafanghi
+  P.box(0.5, 0.42, 0.02, 0.02, M.trim, 0.3 * L, 0.7, W / 2 + 0.022);
+  P.box(0.02, 0.4, 0.02, 0.005, M.glass, 0.3 * L, 0.7, W / 2 + 0.034);
+  for (const x of [0.22 * L, 0.38 * L]) P.box(0.34, 0.05, 0.36, 0.02, M.white, x, 1.17, 0);
+  for (const z of [-1, 1]) {
+    P.box(0.03, 0.3, 0.03, 0.01, M.dark, L / 2 - 0.12, 0.88, z * (W / 2 + 0.11));
+    P.box(0.05, 0.16, 0.06, 0.02, M.dark, L / 2 - 0.12, 0.9, z * (W / 2 + 0.15));
+  }
+  P.box(0.02, 0.18, W * 0.6, 0.01, M.dark, -L / 2 - 0.006, 0.5, 0);
+  P.box(0.02, 0.07, 0.2, 0.01, M.plate, L / 2 + 0.052, 0.2, 0);
+  P.box(0.02, 0.07, 0.2, 0.01, M.plate, -L / 2 - 0.052, 0.2, 0);
+  for (const x of [0.32 * L, -0.27 * L, -0.37 * L]) for (const z of [-1, 1]) P.box(0.52, 0.04, 0.03, 0.01, M.trim, x, 0.44, z * (W / 2 + 0.012));
+
   for (const z of [-0.33, 0.33]) {
     P.box(0.05, 0.1, 0.2, 0.02, M.light, L / 2 + 0.01, 0.34, z);
     P.box(0.05, 0.1, 0.16, 0.02, M.tail, -L / 2 - 0.01, 0.4, z);
@@ -250,6 +293,19 @@ function truck(P, body, L, W, mats, wild) {
   P.box(0.02, 1.0, W * 0.9, 0.005, M.trim, -L / 2 + 0.005, 0.82, 0);
   for (const z of [-1, 1]) P.cyl(0.045, 0.045, 0.85, M.chrome, L / 2 - cabL - 0.06, 0.92, z * (W / 2 + 0.03));
   for (const z of [-0.3, 0.3]) P.box(0.04, 0.12, 0.2, 0.02, M.tail, -L / 2 + 0.005, 0.34, z);
+  // dettagli: nervature del container, maniglie e targa sul retro, luci ambra sul tetto, serbatoi, paraspruzzi
+  for (let x = -L / 2 + 0.4; x < -L / 2 + boxL - 0.1; x += 0.4) for (const z of [-1, 1]) P.box(0.03, 0.98, 0.014, 0.005, M.trim, x, 0.84, z * (W / 2 + 0.028));
+  if (!wild) for (const z of [-0.3, 0.3]) P.box(boxL * 0.9, 0.014, 0.035, 0.005, M.trim, bx, 1.4, z);
+  for (const z of [-0.18, 0.18]) P.box(0.025, 0.7, 0.03, 0.008, M.trim, -L / 2 - 0.004, 0.82, z); // sbarre della porta posteriore
+  P.box(0.02, 0.06, 0.34, 0.01, M.chrome, -L / 2 - 0.01, 0.74, 0);
+  P.box(0.02, 0.07, 0.2, 0.01, M.plate, -L / 2 - 0.012, 0.5, 0);
+  P.box(0.02, 0.07, 0.2, 0.01, M.plate, L / 2 + 0.052, 0.22, 0);
+  for (const z of [-0.22, 0, 0.22]) P.box(0.07, 0.05, 0.07, 0.02, M.amber, cx - 0.1, 1.29, z);
+  for (const z of [-1, 1]) {
+    P.cyl(0.1, 0.1, 0.5, M.chrome, L / 2 - cabL - 0.55, 0.27, z * (W / 2 - 0.04), Math.PI / 2, 0, Math.PI / 2, 14);
+    P.box(0.03, 0.2, 0.16, 0.01, M.dark, -0.24 * L - 0.32, 0.2, z * (W / 2 - 0.08)); // paraspruzzi
+    P.box(0.34, 0.03, 0.03, 0.01, M.chrome, cx + 0.12, 0.38, z * (W / 2 + 0.01)); // gradino
+  }
   for (const sx of [0.36, -0.24, -0.35]) for (const sz of [-1, 1]) P.wheel(sx * L, sz * (W / 2 - 0.01), 0.2);
   if (wild) rainbow(P, mats, bx, 0.8, boxL * 0.9, W + 0.04, bx - 0.4, 1.4, 1.2, bx + 0.3, boxL * 0.5, 1.395);
   return 1.4;

@@ -206,6 +206,21 @@ function makeBadge(hex) {
   return { sprite, set };
 }
 
+// ombra morbida sotto ai veicoli (senza lastra a terra altrimenti sembrerebbero sospesi)
+const shadowTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.filter = 'blur(10px)';
+  x.fillStyle = '#000';
+  x.beginPath(); x.roundRect(24, 24, 80, 80, 26); x.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+})();
+const shadowGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.42, depthWrite: false, color: 0x2a2450 });
+
 function makeVehicleMesh(v) {
   const { group: g, topY, L } = buildVehicleBody(v, mats);
   const isTruck = v.type === 'truck';
@@ -224,6 +239,13 @@ function makeVehicleMesh(v) {
   badge.sprite.position.set(-(L / 2 + 0.3), 0.3, 0);
   badge.sprite.visible = false;
   g.add(badge.sprite);
+
+  const sh = new THREE.Mesh(shadowGeo, shadowMat);
+  sh.scale.set(L + 0.5, 1, 1.5);
+  sh.position.set(0, 0.012, 0);
+  sh.raycast = () => {};
+  sh.renderOrder = -1;
+  g.add(sh);
 
   g.userData = { arrow, topY, L, badge };
   return g;
@@ -507,22 +529,7 @@ function buildBoard(cols, rows) {
   boardGroup = new THREE.Group();
   const w = cols * CELL, d = rows * CELL;
   const zc = GRID_TOP + d / 2;
-  // piastra con spessore (si vede il bordo laterale, come nel gioco originale)
-  const base = new THREE.Mesh(new RoundedBoxGeometry(w + 1.0, 0.5, d + 1.0, 4, 0.2), std(TH().board[0], { roughness: 0.8 }));
-  base.position.set(0, -0.25 + 0.004, zc);
-  base.receiveShadow = true;
-  boardGroup.add(base);
-  const rim = new THREE.Mesh(new RoundedBoxGeometry(w + 1.2, 0.2, d + 1.2, 4, 0.2), std(TH().board[1], { roughness: 0.8 }));
-  rim.position.set(0, -0.35, zc);
-  boardGroup.add(rim);
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      if ((r + c) % 2) continue;
-      const t = addPlane(CELL, CELL, cellX(c, cols), cellZ(r), TH().board[2], 0.01, true);
-      scene.remove(t);
-      boardGroup.add(t);
-    }
-  }
+  // niente lastra: i veicoli stanno direttamente sul piazzale (come nel gioco originale)
   gridCenter.set(0, 0, zc);
   boardGroup.position.set(0, 0, -zc);
   const pivot = new THREE.Group();
