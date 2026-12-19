@@ -12,6 +12,14 @@ Prototipo 3D (HTML + three.js) di un puzzle in stile "parking jam" con passegger
 
 Il nastro avanza solo quando il passeggero in testa può salire: scegli quali veicoli far uscire in base ai colori in arrivo.
 
+## Booster (1 uso ciascuno per livello, `BOOSTER_USES` in `src/main.js`)
+
+- 👑 **VIP**: sblocca lo slot extra a sinistra (il sesto). Viene usato solo quando i 5 normali sono pieni.
+- 🔀 **Disporre**: riorganizza con un'animazione i veicoli ancora in griglia, in modo che escano più facilmente per primi quelli i cui colori servono prima nel nastro. La nuova disposizione è sempre valida (esiste un ordine di uscita).
+- 🎲 **Mescola**: rimescola i passeggeri rimasti sul nastro. Il nuovo ordine è calcolato a partire dallo stato attuale, quindi il livello torna sicuramente risolvibile.
+
+Quando si perde per slot pieni, la schermata propone di usare Mescola o VIP (se ancora disponibili) e continuare la partita.
+
 ## Usare il gioco
 
 Apri `index.html` nel browser (file singolo, nessun server). Parametro utile: `?level=12`.
@@ -30,4 +38,4 @@ npm test        # verifica che ogni livello generato sia risolvibile
 
 ## Da fare
 
-Booster (VIP, Disporre, Mescola), slot sbloccabili, monete/meta-gioco, suoni, taratura della difficoltà.
+Slot extra sbloccabili con monete/pubblicità, ricompense per ottenere più booster, meta-gioco, suoni, taratura della difficoltà.

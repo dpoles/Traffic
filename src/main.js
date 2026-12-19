@@ -5,6 +5,10 @@ import {
   COLORS,
   SLOT_COUNT,
   generateLevel,
+  designBelt,
+  computeRemovalOrder,
+  rearrange,
+  mulberry32,
   buildOccupancy,
   isPathClear,
   vehicleCells,
@@ -15,7 +19,9 @@ import {
 // Layout del mondo (unità = 1 cella della griglia)
 // ---------------------------------------------------------------------------
 const CELL = 1;
-const SLOT_X = (i) => (i - (SLOT_COUNT - 1) / 2) * 1.55;
+const TOTAL_SLOTS = SLOT_COUNT + 1; // indice 0 = slot VIP (sbloccabile col booster), 1..5 = slot normali
+const BOOSTER_USES = 1; // usi di ogni booster per livello
+const SLOT_X = (i) => (i - (TOTAL_SLOTS - 1) / 2) * 1.55;
 const SLOT_Z = -0.7;
 const SLOT_LEN = 3.2;
 const SLOT_W = 1.2;
@@ -196,11 +202,43 @@ addPlane(60, 60, 0, -20, 0xf0c9d6, -0.02);
 addPlane(60, 40, 0, 14.4, 0xc6c9e6, -0.015); // fino a z=-5.6 circa
 addPlane(13, 7.5, 0, -1.85, 0x6e7189, 0.0, true, 0.5); // asfalto slot
 const slotMeshes = [];
-for (let i = 0; i < SLOT_COUNT; i++) {
-  const border = addPlane(SLOT_W + 0.14, SLOT_LEN + 0.14, SLOT_X(i), SLOT_Z, 0xd9dcef, 0.012, true, 0.22);
-  const fill = addPlane(SLOT_W, SLOT_LEN, SLOT_X(i), SLOT_Z, 0x585b72, 0.02, true, 0.18);
-  slotMeshes.push({ border, fill });
+function labelTexture(text, color) {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const x = c.getContext('2d');
+  x.translate(64, 64);
+  x.rotate(-Math.PI / 2);
+  x.font = '900 64px "Trebuchet MS", sans-serif';
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = color;
+  x.fillText(text, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
 }
+for (let i = 0; i < TOTAL_SLOTS; i++) {
+  const vip = i === 0;
+  const border = addPlane(SLOT_W + 0.14, SLOT_LEN + 0.14, SLOT_X(i), SLOT_Z, vip ? 0xffc233 : 0xd9dcef, 0.012, true, 0.22);
+  const fill = addPlane(SLOT_W, SLOT_LEN, SLOT_X(i), SLOT_Z, 0x585b72, 0.02, true, 0.18);
+  const m = { border, fill, label: null };
+  if (vip) {
+    m.label = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: labelTexture('VIP', '#ffc233'), transparent: true })
+    );
+    m.label.position.set(SLOT_X(i), 0.03, SLOT_Z);
+    scene.add(m.label);
+  }
+  slotMeshes.push(m);
+}
+function paintVipSlot(active) {
+  const m = slotMeshes[0];
+  m.border.material.color.setHex(active ? 0xffd25a : 0x9b8340);
+  m.fill.material.color.setHex(active ? 0x6d6040 : 0x4e5166);
+  m.label.material.opacity = active ? 1 : 0.55;
+}
+paintVipSlot(false);
 
 // piastra della griglia (costruita per livello)
 let boardGroup = null;
@@ -325,6 +363,10 @@ const ui = {
   btn: document.getElementById('ov-btn'),
   hint: document.getElementById('hint'),
   next: document.getElementById('next-color'),
+  extra: document.getElementById('ov-extra'),
+  bVip: document.getElementById('b-vip'),
+  bArrange: document.getElementById('b-arrange'),
+  bShuffle: document.getElementById('b-shuffle'),
 };
 
 let G = null; // stato del livello corrente
@@ -373,7 +415,11 @@ function startLevel(n) {
     level: lvl,
     vehicles,
     occ: buildOccupancy(vehicles),
-    slots: new Array(SLOT_COUNT).fill(null),
+    slots: new Array(TOTAL_SLOTS).fill(null),
+    vipActive: false,
+    boosters: { vip: BOOSTER_USES, arrange: BOOSTER_USES, shuffle: BOOSTER_USES },
+    plan: lvl.order.slice(),
+    arrangeT: 0,
     belt,
     flights: [],
     boardTimer: 0.4,
@@ -386,6 +432,8 @@ function startLevel(n) {
   ui.level.textContent = 'Livello ' + n;
   ui.overlay.classList.remove('show');
   ui.hint.classList.toggle('show', n === 1);
+  paintVipSlot(false);
+  refreshBoosters();
   fitCamera();
   updateBeltPositions(1);
 }
@@ -464,13 +512,24 @@ function angleLerp(a, b, t) {
 }
 
 // ---------------------------------------------------------------------------
+// Slot
+// ---------------------------------------------------------------------------
+const slotActive = (i) => i > 0 || G.vipActive;
+// prima gli slot normali, il VIP solo se sbloccato e gli altri sono pieni
+function freeSlot() {
+  for (let i = 1; i < TOTAL_SLOTS; i++) if (!G.slots[i]) return i;
+  return G.vipActive && !G.slots[0] ? 0 : -1;
+}
+const slotsFull = () => freeSlot() < 0;
+
+// ---------------------------------------------------------------------------
 // Input
 // ---------------------------------------------------------------------------
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (!G || G.phase !== 'play') return;
+  if (!G || G.phase !== 'play' || G.arrangeT > 0) return;
   const r = canvas.getBoundingClientRect();
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
@@ -484,8 +543,8 @@ canvas.addEventListener('pointerdown', (e) => {
 
 function tapVehicle(id) {
   const v = G.vehicles[id];
-  if (!v || v.state !== 'grid' || G.phase !== 'play') return false;
-  const slotIndex = G.slots.indexOf(null);
+  if (!v || v.state !== 'grid' || G.phase !== 'play' || G.arrangeT > 0) return false;
+  const slotIndex = freeSlot();
   const free = isPathClear(v, G.occ, G.level.cols, G.level.rows);
   if (!free || slotIndex < 0) {
     v.shake = 0.35;
@@ -519,6 +578,18 @@ function updateBeltPositions(dt) {
     const off = (p.col ? 1 : -1) * COL_OFF;
     p.mesh.position.set(a.x + (-tz / l) * off, 0, a.z + (tx / l) * off);
     p.mesh.rotation.y = Math.atan2(-tz, tx) + Math.PI / 2;
+    if (p.pulse !== undefined) {
+      p.pulse += dt;
+      const u = p.pulse - p.pulseDelay;
+      if (u >= 0 && u < 0.4) {
+        p.mesh.scale.setScalar(1 + Math.sin((u / 0.4) * Math.PI) * 0.55);
+        p.mesh.position.y += Math.sin((u / 0.4) * Math.PI) * 0.35;
+        if (!p.recolored) { p.recolored = true; p.mesh.material = mats[p.color]; }
+      } else if (u >= 0.4) {
+        p.mesh.scale.setScalar(1);
+        p.pulse = undefined;
+      }
+    }
   }
   // mostra il colore in testa
   ui.next.style.background = '#' + COLORS[G.belt[0].color].hex.toString(16).padStart(6, '0');
@@ -577,7 +648,22 @@ function update(dt) {
         m.visible = false;
       }
     } else if (v.state === 'grid') {
-      if (v.shake > 0) {
+      if (v.move) {
+        const a = v.move;
+        a.t += dt;
+        const t = Math.min(1, Math.max(0, (a.t - a.delay) / 0.65));
+        const e = t * t * (3 - 2 * t);
+        m.position.lerpVectors(a.from, v.base, e);
+        m.position.y = Math.sin(Math.PI * t) * 0.9;
+        v.heading = angleLerp(a.fromH, a.toH, e);
+        m.rotation.y = v.heading;
+        if (t >= 1) {
+          v.move = null;
+          m.position.copy(v.base);
+          v.heading = a.toH;
+          m.rotation.y = a.toH;
+        }
+      } else if (v.shake > 0) {
         v.shake -= dt;
         const [dx, dy] = vehicleDir(v);
         const o = Math.sin(v.shake * 60) * 0.09 * Math.max(0, v.shake / 0.35);
@@ -635,6 +721,14 @@ function update(dt) {
     }
   }
 
+  if (G.arrangeT > 0) G.arrangeT -= dt;
+  const vm = slotMeshes[0];
+  if (vm.pop > 0) {
+    vm.pop -= dt;
+    const k = 1 + Math.sin((Math.max(0, vm.pop) / 0.5) * Math.PI) * 0.18;
+    vm.border.scale.set(k, 1, k);
+    vm.fill.scale.set(k, 1, k);
+  }
   updateBeltPositions(dt);
   checkEnd(dt);
 }
@@ -644,18 +738,26 @@ function checkEnd(dt) {
   // vittoria
   if (!G.belt.length && !G.flights.length && G.vehicles.every((v) => v.state === 'leaving' || v.state === 'gone')) {
     G.phase = 'won';
-    setTimeout(() => showOverlay('Livello completato!', 'Tutti i passeggeri sono a bordo.', 'Avanti', () => startLevel(G.n + 1)), 500);
+    refreshBoosters();
+    const gameRef = G;
+    setTimeout(() => {
+      if (G === gameRef) showOverlay('Livello completato!', 'Tutti i passeggeri sono a bordo.', 'Avanti', () => startLevel(G.n + 1));
+    }, 500);
     return;
   }
   // sconfitta: slot tutti occupati e nessun veicolo può accogliere il passeggero in testa
-  if (G.belt.length && !G.flights.length && G.slots.every((v) => v)) {
+  if (G.belt.length && !G.flights.length && slotsFull()) {
     const front = G.belt[0].color;
-    const any = G.slots.some((v) => v.color === front && v.reserved < v.cap);
+    const any = G.slots.some((v) => v && v.color === front && v.reserved < v.cap);
     if (!any) {
       G.loseTimer += dt;
       if (G.loseTimer > 0.6) {
         G.phase = 'lost';
-        showOverlay('Slot pieni!', 'Nessun veicolo parcheggiato può caricare il prossimo passeggero.', 'Riprova', () => startLevel(G.n));
+        refreshBoosters();
+        const extras = [];
+        if (G.boosters.shuffle > 0) extras.push({ label: '🎲 Usa Mescola', fn: () => resumeWith(useShuffle) });
+        if (G.boosters.vip > 0 && !G.vipActive) extras.push({ label: '👑 Usa VIP', fn: () => resumeWith(useVip) });
+        showOverlay('Slot pieni!', 'Nessun veicolo parcheggiato può caricare il prossimo passeggero.', 'Riprova', () => startLevel(G.n), extras);
       }
       return;
     }
@@ -663,13 +765,128 @@ function checkEnd(dt) {
   G.loseTimer = 0;
 }
 
-function showOverlay(title, text, btn, action) {
+function showOverlay(title, text, btn, action, extras = []) {
   ui.title.textContent = title;
   ui.text.textContent = text;
   ui.btn.textContent = btn;
   ui.btn.onclick = action;
+  ui.extra.innerHTML = '';
+  for (const e of extras) {
+    const b = document.createElement('button');
+    b.className = 'alt';
+    b.textContent = e.label;
+    b.onclick = e.fn;
+    ui.extra.appendChild(b);
+  }
   ui.overlay.classList.add('show');
 }
+
+// dalla schermata "slot pieni": usa un booster e riprendi a giocare
+function resumeWith(fn) {
+  if (fn()) {
+    ui.overlay.classList.remove('show');
+    G.phase = 'play';
+    G.loseTimer = 0;
+    refreshBoosters();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Booster
+// ---------------------------------------------------------------------------
+function refreshBoosters() {
+  const set = (btn, n, disabled) => {
+    btn.querySelector('.count').textContent = n;
+    btn.disabled = disabled || n <= 0 || G.phase !== 'play';
+  };
+  set(ui.bVip, G.boosters.vip, G.vipActive);
+  set(ui.bArrange, G.boosters.arrange, false);
+  set(ui.bShuffle, G.boosters.shuffle, false);
+}
+
+// VIP: sblocca lo slot extra
+function useVip() {
+  if (G.boosters.vip <= 0 || G.vipActive) return false;
+  G.boosters.vip--;
+  G.vipActive = true;
+  paintVipSlot(true);
+  slotMeshes[0].pop = 0.5;
+  refreshBoosters();
+  return true;
+}
+
+// stato attuale: veicoli già assegnati a uno slot (in ordine di arrivo) e veicoli ancora in griglia
+function currentState() {
+  const parked = G.slots.filter(Boolean).sort((a, b) => a.seq - b.seq);
+  const grid = G.vehicles.filter((v) => v.state === 'grid');
+  return { parked, grid };
+}
+
+// Mescola: rimescola i passeggeri rimasti, in modo che il livello sia di nuovo risolvibile
+function useShuffle() {
+  if (G.boosters.shuffle <= 0 || G.belt.length < 2) return false;
+  const { parked, grid } = currentState();
+  const rnd = mulberry32((Math.random() * 1e9) | 0);
+  const order = computeRemovalOrder(grid, G.level.cols, G.level.rows, rnd);
+  if (!order) return false;
+  const parkedInit = parked.map((v) => ({ color: v.color, remaining: v.cap - v.reserved })).filter((e) => e.remaining > 0);
+  const total = parkedInit.reduce((t, e) => t + e.remaining, 0) + order.reduce((t, v) => t + v.cap, 0);
+  if (total !== G.belt.length) return false;
+  const active = slotActive(0) ? TOTAL_SLOTS : SLOT_COUNT;
+  const slots = Math.max(parkedInit.length, active - 1);
+  const belt = designBelt(parkedInit, order, slots, rnd);
+  G.belt.forEach((p, i) => {
+    p.color = belt[i];
+    p.pulse = 0;
+    p.pulseDelay = Math.min(i, 40) * 0.018;
+    p.recolored = false;
+  });
+  G.plan = order.map((v) => v.id);
+  G.boosters.shuffle--;
+  refreshBoosters();
+  return true;
+}
+
+// Disporre: riorganizza i veicoli ancora in griglia, mettendo per primi "liberi" quelli che servono prima
+function useArrange() {
+  if (G.boosters.arrange <= 0 || G.arrangeT > 0) return false;
+  const { parked, grid } = currentState();
+  if (grid.length < 2) return false;
+  const pr = {};
+  for (const v of parked) pr[v.color] = (pr[v.color] || 0) + (v.cap - v.reserved);
+  const res = rearrange(grid, G.level.cols, G.level.rows, G.belt.map((p) => p.color), pr);
+  if (!res) return false;
+  for (const r of res) {
+    const v = G.vehicles[r.id];
+    Object.assign(v, { x: r.x, y: r.y, horiz: r.horiz, dir: r.dir });
+    const cells = vehicleCells(v);
+    const nb = new THREE.Vector3(
+      cells.reduce((t, c) => t + cellX(c[0], G.level.cols), 0) / cells.length,
+      0,
+      cells.reduce((t, c) => t + cellZ(c[1]), 0) / cells.length
+    );
+    const [dx, dy] = vehicleDir(v);
+    v.move = {
+      from: v.mesh.position.clone(),
+      fromH: v.heading,
+      toH: Math.atan2(-dy, dx),
+      t: 0,
+      delay: Math.random() * 0.2,
+    };
+    v.base = nb;
+    v.shake = 0;
+    v.mesh.userData.arrow.material = arrowMat;
+  }
+  G.occ = buildOccupancy(G.vehicles.filter((v) => v.state === 'grid'));
+  G.arrangeT = 0.95;
+  G.boosters.arrange--;
+  refreshBoosters();
+  return true;
+}
+
+ui.bVip.addEventListener('click', () => G.phase === 'play' && useVip());
+ui.bShuffle.addEventListener('click', () => G.phase === 'play' && useShuffle());
+ui.bArrange.addEventListener('click', () => G.phase === 'play' && useArrange());
 
 ui.restart.addEventListener('click', () => G && startLevel(G.n));
 
@@ -713,7 +930,7 @@ function fitCamera() {
     return { maxX, minY, maxY };
   };
   // distanza minima tale che il contenuto stia nel frame (spazio per barra in alto e suggerimento in basso)
-  const TOP = 0.84, BOTTOM = -0.82;
+  const TOP = 0.84, BOTTOM = -0.72;
   let shift = 0;
   let d = 60;
   for (let outer = 0; outer < 3; outer++) {
@@ -760,5 +977,7 @@ window.__game = {
   get state() { return G; },
   tap: (id) => tapVehicle(id),
   start: (n) => startLevel(n),
+  pathClear: (id, occ) => isPathClear(G.vehicles[id], occ, G.level.cols, G.level.rows),
+  boost: (name) => ({ vip: useVip, shuffle: useShuffle, arrange: useArrange })[name](),
   step: (dt, n = 1) => { for (let i = 0; i < n; i++) update(dt); },
 };

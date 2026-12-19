@@ -24,6 +24,16 @@
   .card p { margin: 0 0 18px; color: #555; font-size: 15px; }
   .card button { border: none; border-radius: 16px; padding: 13px 34px; font-size: 20px; font-weight: 800; color: #fff; background: linear-gradient(#4ade80, #16a34a); box-shadow: 0 5px 0 #0e7a37; cursor: pointer; }
   .card button:active { transform: translateY(3px); box-shadow: 0 2px 0 #0e7a37; }
+  .card button.alt { display: block; margin: 10px auto 0; padding: 10px 22px; font-size: 17px; background: linear-gradient(#5db4ff, #2f86f0); box-shadow: 0 4px 0 #1b5cb3; }
+  #ov-extra { margin-bottom: 4px; }
+  #boosters { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 14px; padding: 0 12px max(14px, env(safe-area-inset-bottom)); pointer-events: none; }
+  .boost { pointer-events: auto; position: relative; width: 92px; padding: 8px 4px 7px; border: none; border-radius: 18px; background: linear-gradient(#5db4ff, #2f86f0); color: #fff; font: 800 14px "Trebuchet MS", system-ui, sans-serif; box-shadow: 0 5px 0 #1b5cb3, 0 8px 12px rgba(0,0,0,.25); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .boost .ico { font-size: 30px; line-height: 34px; filter: drop-shadow(0 2px 0 rgba(0,0,0,.2)); }
+  .boost .count { position: absolute; top: -8px; right: -6px; min-width: 24px; height: 24px; line-height: 24px; border-radius: 12px; background: #22c55e; border: 2px solid #fff; font-size: 14px; text-align: center; box-shadow: 0 2px 0 rgba(0,0,0,.2); }
+  .boost:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 2px 0 #1b5cb3; }
+  .boost:disabled { background: linear-gradient(#b7bccb, #8f95a8); box-shadow: 0 5px 0 #6c7288; cursor: default; opacity: .8; }
+  .boost:disabled .count { background: #7b8094; }
+  #hint { bottom: 112px !important; }
   @keyframes pop { from { transform: scale(.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 </style>
 </head>
@@ -36,7 +46,12 @@
     <div id="next" title="Colore del prossimo passeggero">PROSSIMO<i id="next-color"></i></div>
   </div>
   <div id="hint">Tocca un veicolo: se la strada è libera parte nella direzione della freccia e carica i passeggeri del suo colore.</div>
-  <div id="overlay"><div class="card"><h2 id="ov-title"></h2><p id="ov-text"></p><button id="ov-btn"></button></div></div>
+  <div id="boosters">
+    <button class="boost" id="b-vip"><span class="ico">👑</span>VIP<span class="count">1</span></button>
+    <button class="boost" id="b-arrange"><span class="ico">🔀</span>Disporre<span class="count">1</span></button>
+    <button class="boost" id="b-shuffle"><span class="ico">🎲</span>Mescola<span class="count">1</span></button>
+  </div>
+  <div id="overlay"><div class="card"><h2 id="ov-title"></h2><p id="ov-text"></p><div id="ov-extra"></div><button id="ov-btn"></button></div></div>
 </div>
 <script>
 /*BUNDLE*/

@@ -28,3 +28,55 @@ for (let n = 1; n <= 60; n++) {
   totalPass++;
 }
 console.log(`OK: ${totalPass} livelli verificati`);
+
+// ---- Booster: Mescola (designBelt da stato parziale) e Disporre (rearrange) ----
+import { designBelt, computeRemovalOrder, rearrange, simulateBelt, mulberry32 } from '../src/levelgen.js';
+
+let boosterChecks = 0;
+for (let n = 1; n <= 40; n++) {
+  const lvl = generateLevel(n);
+  const rnd = mulberry32(n * 31 + 5);
+  // stato a metà partita: parcheggia i primi k veicoli dell'ordine di progetto e consuma il nastro (first-fit)
+  const k = Math.min(lvl.order.length - 1, 1 + Math.floor(rnd() * 4));
+  const parked = [];
+  let head = 0;
+  const board = () => {
+    for (;;) {
+      if (head >= lvl.belt.length) return;
+      const p = parked.find((e) => e.color === lvl.belt[head] && e.remaining > 0);
+      if (!p) return;
+      p.remaining--; head++;
+      if (!p.remaining) parked.splice(parked.indexOf(p), 1);
+    }
+  };
+  for (let i = 0; i < k; i++) { const v = lvl.vehicles[lvl.order[i]]; parked.push({ color: v.color, remaining: v.cap }); board(); }
+  const grid = lvl.order.slice(k).map((id) => lvl.vehicles[id]);
+  const rest = lvl.belt.slice(head);
+  const remainingSeats = parked.reduce((s, e) => s + e.remaining, 0) + grid.reduce((s, v) => s + v.cap, 0);
+  assert.equal(rest.length, remainingSeats, `L${n}: conteggio passeggeri residui`);
+
+  // Mescola: nuovo nastro garantito risolvibile con l'ordine di uscita calcolato
+  const order = computeRemovalOrder(grid, lvl.cols, lvl.rows, rnd);
+  assert.ok(order, `L${n}: ordine di uscita per i veicoli residui`);
+  const slots = Math.max(parked.length, SLOT_COUNT - 1);
+  const nb = designBelt(parked, order, slots, rnd);
+  assert.equal(nb.length, rest.length, `L${n}: Mescola cambia il numero di passeggeri`);
+  assert.ok(simulateBelt(nb, parked, order, slots), `L${n}: Mescola non risolvibile`);
+  const count = (a) => a.slice().sort().join(',');
+  assert.equal(count(nb), count(rest), `L${n}: Mescola cambia la composizione dei colori`);
+
+  // Disporre: configurazione valida, stessi veicoli, ordine esistente
+  const pr = {};
+  parked.forEach((e) => (pr[e.color] = (pr[e.color] || 0) + e.remaining));
+  const res = rearrange(grid, lvl.cols, lvl.rows, rest, pr, rnd);
+  assert.ok(res, `L${n}: Disporre non trova una disposizione`);
+  const moved = grid.map((v) => ({ ...v, ...res.find((r) => r.id === v.id) }));
+  const seen = new Set();
+  for (const v of moved) for (const [x, y] of vehicleCells(v)) {
+    assert.ok(x >= 0 && y >= 0 && x < lvl.cols && y < lvl.rows, `L${n}: Disporre fuori griglia`);
+    assert.ok(!seen.has(x + ',' + y), `L${n}: Disporre sovrappone`); seen.add(x + ',' + y);
+  }
+  assert.ok(computeRemovalOrder(moved, lvl.cols, lvl.rows, rnd), `L${n}: Disporre senza ordine di uscita`);
+  boosterChecks++;
+}
+console.log(`OK: booster verificati su ${boosterChecks} livelli`);

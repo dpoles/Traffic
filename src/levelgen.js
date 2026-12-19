@@ -81,6 +81,119 @@ export function isPathClear(v, occ, cols, rows) {
   return true;
 }
 
+// Costruisce una coda di passeggeri che ammette sicuramente una soluzione.
+// parkedInit: [{color, remaining}] già parcheggiati (in ordine di arrivo);
+// gridOrder: veicoli ancora in griglia, nell'ordine in cui possono uscire;
+// slots: massimo di veicoli parcheggiati contemporaneamente nella soluzione.
+// Regola di imbarco: il passeggero sale sul veicolo dello stesso colore parcheggiato
+// da più tempo che ha ancora posti liberi (first-fit).
+export function designBelt(parkedInit, gridOrder, slots, rnd) {
+  const parked = parkedInit.map((e) => ({ color: e.color, remaining: e.remaining }));
+  const belt = [];
+  let next = 0;
+  while (next < gridOrder.length || parked.length > 0) {
+    const canPark = next < gridOrder.length && parked.length < slots;
+    const canEmit = parked.length > 0;
+    const doPark = canPark && canEmit ? rnd() < 0.7 : canPark;
+    if (doPark) {
+      const g = gridOrder[next++];
+      parked.push({ color: g.color, remaining: g.cap });
+    } else {
+      const color = parked[Math.floor(rnd() * parked.length)].color;
+      const total = parked.filter((e) => e.color === color).reduce((t, e) => t + e.remaining, 0);
+      const k = rnd() < 0.45 ? total : 1 + Math.floor(rnd() * total);
+      for (let i = 0; i < k; i++) {
+        const e = parked.find((x) => x.color === color);
+        belt.push(color);
+        e.remaining--;
+        if (e.remaining === 0) parked.splice(parked.indexOf(e), 1);
+      }
+    }
+  }
+  return belt;
+}
+
+// Un ordine di uscita valido per i veicoli rimasti (scelta casuale tra quelli liberi).
+export function computeRemovalOrder(vehicles, cols, rows, rnd = Math.random) {
+  const left = vehicles.slice();
+  const order = [];
+  while (left.length) {
+    const occ = buildOccupancy(left);
+    const free = left.filter((v) => isPathClear(v, occ, cols, rows));
+    if (!free.length) return null;
+    const v = free[Math.floor(rnd() * free.length)];
+    order.push(v);
+    left.splice(left.indexOf(v), 1);
+  }
+  return order;
+}
+
+// Disporre: riposiziona i veicoli dati in una nuova configurazione valida in cui escono
+// per primi quelli i cui colori servono prima nel nastro.
+// parkedRemaining: {colore: posti ancora da riempire sui veicoli già parcheggiati}.
+// Restituisce [{id, x, y, horiz, dir}] oppure null.
+export function rearrange(vehicles, cols, rows, belt, parkedRemaining, rnd = Math.random) {
+  // priorità = posizione nel nastro del primo passeggero che servirà a quel veicolo
+  const occurrences = {};
+  belt.forEach((c, i) => (occurrences[c] = occurrences[c] || []).push(i));
+  const used = {};
+  const prio = new Map();
+  const byCap = vehicles.slice().sort((a, b) => b.cap - a.cap + (rnd() - 0.5) * 0.1);
+  for (const v of byCap) {
+    const off = (used[v.color] ?? (parkedRemaining[v.color] || 0));
+    prio.set(v.id, (occurrences[v.color] || [])[off] ?? Infinity);
+    used[v.color] = off + v.cap;
+  }
+  const removal = vehicles.slice().sort((a, b) => prio.get(a.id) - prio.get(b.id) || rnd() - 0.5);
+
+  for (let attempt = 0; attempt < 300; attempt++) {
+    // dopo i primi tentativi si rilassa l'ordine: qualche scambio casuale tra veicoli vicini
+    const order = removal.slice();
+    const swaps = attempt < 40 ? 0 : Math.min(order.length, Math.floor((attempt - 40) / 10) + 1);
+    for (let i = 0; i < swaps; i++) {
+      const j = Math.floor(rnd() * (order.length - 1));
+      [order[j], order[j + 1]] = [order[j + 1], order[j]];
+    }
+    const insertion = order.reverse();
+    const occ = new Map();
+    const result = [];
+    let ok = true;
+    for (const v of insertion) {
+      const cands = [];
+      for (const horiz of [true, false]) {
+        const w = horiz ? v.len : 1;
+        const h = horiz ? 1 : v.len;
+        for (let x = 0; x + w <= cols; x++) {
+          for (let y = 0; y + h <= rows; y++) {
+            for (const dir of [1, -1]) {
+              const t = { ...v, x, y, horiz, dir };
+              if (vehicleCells(t).some(([cx, cy]) => occ.has(cx + ',' + cy))) continue;
+              if (!isPathClear(t, occ, cols, rows)) continue;
+              // contatto con bordi e veicoli già posti: favorisce disposizioni compatte
+              let contact = 0;
+              for (const [cx, cy] of vehicleCells(t)) {
+                for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                  const nx = cx + ax, ny = cy + ay;
+                  if (nx < 0 || ny < 0 || nx >= cols || ny >= rows || occ.has(nx + ',' + ny)) contact++;
+                }
+              }
+              t.score = contact + rnd() * 3;
+              cands.push(t);
+            }
+          }
+        }
+      }
+      if (!cands.length) { ok = false; break; }
+      cands.sort((a, b) => b.score - a.score);
+      const t = cands[Math.floor(rnd() * Math.min(cands.length, 6))];
+      result.push({ id: v.id, x: t.x, y: t.y, horiz: t.horiz, dir: t.dir });
+      for (const [cx, cy] of vehicleCells(t)) occ.set(cx + ',' + cy, v.id);
+    }
+    if (ok) return result;
+  }
+  return null;
+}
+
 function tryGenerate(n, seed) {
   const cfg = levelConfig(n);
   const rnd = mulberry32(seed);
@@ -118,36 +231,8 @@ function tryGenerate(n, seed) {
   }
   placed.forEach((v, i) => (v.color = palette[i]));
 
-  // Costruzione del nastro simulando la soluzione di progetto:
-  // si parcheggia nell'ordine `order`, e ogni tanto si "emettono" passeggeri
-  // di un veicolo già parcheggiato. Così esiste sempre almeno una soluzione.
-  const byId = (id) => placed[id];
-  const parked = []; // { v, remaining }
-  const belt = [];
-  let next = 0;
-  while (next < order.length || parked.length > 0) {
-    const canPark = next < order.length && parked.length < cfg.designSlots;
-    const canEmit = parked.length > 0;
-    let doPark;
-    if (canPark && canEmit) doPark = rnd() < 0.7;
-    else doPark = canPark;
-    if (doPark) {
-      const v = byId(order[next++]);
-      parked.push({ v, remaining: v.cap });
-    } else {
-      // Regola del gioco: il passeggero sale sul veicolo dello stesso colore
-      // parcheggiato da più tempo che ha ancora posti liberi (first-fit).
-      const color = parked[Math.floor(rnd() * parked.length)].v.color;
-      const total = parked.filter((e) => e.v.color === color).reduce((s, e) => s + e.remaining, 0);
-      const k = rnd() < 0.45 ? total : 1 + Math.floor(rnd() * total);
-      for (let i = 0; i < k; i++) {
-        const e = parked.find((x) => x.v.color === color);
-        belt.push(color);
-        e.remaining--;
-        if (e.remaining === 0) parked.splice(parked.indexOf(e), 1);
-      }
-    }
-  }
+  // Costruzione del nastro simulando la soluzione di progetto
+  const belt = designBelt([], order.map((id) => placed[id]), cfg.designSlots, rnd);
 
   return { n, seed, cols, rows, vehicles: placed, order, belt, designSlots: cfg.designSlots, targetVehicles: cfg.vehicles };
 }
@@ -163,27 +248,29 @@ export function generateLevel(n) {
   return best;
 }
 
-// Verifica "istantanea" (senza animazioni) che l'ordine di progetto vinca con `slots` slot.
-export function simulateDesignSolution(level, slots = SLOT_COUNT) {
-  const belt = level.belt.slice();
-  const parked = [];
+// Verifica "istantanea" (senza animazioni) che l'ordine dato vinca con `slots` slot.
+export function simulateBelt(belt, parkedInit, gridOrder, slots) {
+  const parked = parkedInit.map((e) => ({ color: e.color, remaining: e.remaining }));
   let head = 0;
   const board = () => {
     for (;;) {
       if (head >= belt.length) return;
-      const c = belt[head];
-      const p = parked.find((e) => e.v.color === c && e.remaining > 0);
+      const p = parked.find((e) => e.color === belt[head] && e.remaining > 0);
       if (!p) return;
       p.remaining--;
       head++;
       if (p.remaining === 0) parked.splice(parked.indexOf(p), 1);
     }
   };
-  for (const id of level.order) {
+  board();
+  for (const v of gridOrder) {
     if (parked.length >= slots) return false;
-    const v = level.vehicles[id];
-    parked.push({ v, remaining: v.cap });
+    parked.push({ color: v.color, remaining: v.cap });
     board();
   }
   return head === belt.length && parked.length === 0;
+}
+
+export function simulateDesignSolution(level, slots = SLOT_COUNT) {
+  return simulateBelt(level.belt, [], level.order.map((id) => level.vehicles[id]), slots);
 }
