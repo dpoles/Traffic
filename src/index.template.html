@@ -65,10 +65,17 @@
   .card button:active { transform: translateY(3px); box-shadow: 0 2px 0 #0e7a37; }
   .card button.alt { display: block; margin: 10px auto 0; padding: 10px 22px; font-size: 17px; background: linear-gradient(#5db4ff, #2f86f0); box-shadow: 0 4px 0 #1b5cb3; }
   #ov-extra { margin-bottom: 4px; }
-  #boosters { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 14px; padding: 0 12px max(14px, env(safe-area-inset-bottom)); pointer-events: none; }
-  .boost { pointer-events: auto; position: relative; width: 92px; padding: 8px 4px 7px; border: none; border-radius: 18px; background: linear-gradient(#5db4ff, #2f86f0); color: #fff; font: 800 14px "Trebuchet MS", system-ui, sans-serif; box-shadow: 0 5px 0 #1b5cb3, 0 8px 12px rgba(0,0,0,.25); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
-  .boost .ico { font-size: 30px; line-height: 34px; filter: drop-shadow(0 2px 0 rgba(0,0,0,.2)); }
+  #boosters { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 8px; padding: 0 12px max(14px, env(safe-area-inset-bottom)); pointer-events: none; }
+  .boost { pointer-events: auto; position: relative; width: 80px; padding: 8px 2px 7px; border: none; border-radius: 18px; background: linear-gradient(#5db4ff, #2f86f0); color: #fff; font: 800 12.5px "Trebuchet MS", system-ui, sans-serif; box-shadow: 0 5px 0 #1b5cb3, 0 8px 12px rgba(0,0,0,.25); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .boost .ico { font-size: 28px; line-height: 32px; filter: drop-shadow(0 2px 0 rgba(0,0,0,.2)); }
   .boost .count { position: absolute; top: -8px; right: -6px; min-width: 24px; height: 24px; line-height: 24px; border-radius: 12px; background: #22c55e; border: 2px solid #fff; font-size: 14px; text-align: center; box-shadow: 0 2px 0 rgba(0,0,0,.2); }
+  .boost.on { outline: 3px solid #ffd21f; }
+  #aim { position: absolute; left: 0; right: 0; bottom: 108px; display: none; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+  #aim.show { display: flex; }
+  .aim-t { background: rgba(40,30,70,.85); color: #fff; padding: 6px 14px; border-radius: 12px; font-size: 14px; font-weight: 700; }
+  #aim-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 0 10px; pointer-events: auto; }
+  #aim-chips .chip { width: 46px; height: 46px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 3px 0 rgba(0,0,0,.3), 0 0 0 1px rgba(0,0,0,.15); color: #fff; font: 900 15px "Trebuchet MS", sans-serif; cursor: pointer; padding: 0; text-shadow: 0 1px 2px rgba(0,0,0,.7); }
+  #aim-chips .chip:active { transform: translateY(2px); }
   .boost:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 2px 0 #1b5cb3; }
   .boost:disabled { background: linear-gradient(#b7bccb, #8f95a8); box-shadow: 0 5px 0 #6c7288; cursor: default; opacity: .8; }
   .boost:disabled .count { background: #7b8094; }
@@ -89,10 +96,12 @@
     <button class="btn sm" id="thm" aria-label="Tema">🎸</button>
   </div>
   <div id="hint">Tocca un veicolo: se la strada è libera parte nella direzione della freccia e carica i passeggeri del suo colore.</div>
+  <div id="aim"><div class="aim-t">Scegli il colore da eliminare</div><div id="aim-chips"></div></div>
   <div id="boosters">
     <button class="boost" id="b-vip"><span class="ico">👑</span>VIP<span class="count">1</span></button>
     <button class="boost" id="b-arrange"><span class="ico">🔀</span>Disporre<span class="count">1</span></button>
     <button class="boost" id="b-shuffle"><span class="ico">🎲</span>Mescola<span class="count">1</span></button>
+    <button class="boost" id="b-turret"><span class="ico">🎯</span>Torretta<span class="count">1</span></button>
   </div>
   <div id="levels"><div class="card"><h2>Livelli</h2><div id="lv-grid"></div><button class="alt" id="lv-close">Chiudi</button></div></div>
   <div id="overlay"><div class="card"><h2 id="ov-title"></h2><p id="ov-text"></p><div id="ov-extra"></div><button id="ov-btn"></button></div></div>

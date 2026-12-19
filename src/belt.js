@@ -501,6 +501,24 @@ export class Belt {
     p.hidden = true;
   }
 
+  // toglie un passeggero dal nastro (colpito dalla torretta): libera il posto sull'anello o nel ramo
+  remove(p) {
+    if (p.hidden) return;
+    if (p.where === 'ring') {
+      const row = this.rows[p.ringRow];
+      if (row && row[p.ringCol] === p) row[p.ringCol] = null;
+    } else if (p.where === 'feeder') {
+      const f = this.feeders.find((q) => q.name === p.feeder);
+      const i = f ? f.list.indexOf(p) : -1;
+      if (i >= 0) {
+        f.list.splice(i, 1);
+        // la coda si richiude: ricalcola righe e colonne
+        f.list.forEach((q, j) => { q.origRow = Math.floor(j / this.fcols); q.col = j % this.fcols; });
+      }
+    }
+    p.hidden = true;
+  }
+
   // ---- interrogazioni ------------------------------------------------------
   // tutti i passeggeri rimasti, nell'ordine in cui "servono": prima quelli sull'anello
   // (dal più vicino al cancello), poi il ramo sinistro e il destro

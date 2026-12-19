@@ -14,11 +14,15 @@ export const COLORS = [
 // len = celle occupate sulla griglia. La capienza (cap) varia da veicolo a veicolo
 // e cresce col livello (vedi capacityFor).
 export const VEHICLE_TYPES = {
-  car: { len: 2 }, // auto
-  bus: { len: 3 }, // bus
-  coach: { len: 4 }, // pullman snodato (dal livello 6): molto capiente
+  moto: { len: 1 }, // moto (dal livello 2): piccola, pochi passeggeri
+  car: { len: 2 }, // auto (berlina, utilitaria, sportiva)
+  van: { len: 3 }, // furgone
+  coach: { len: 4 }, // corriera (dal livello 6): molto capiente
   truck: { len: 4 }, // camion con cassone (dal livello 10): il più capiente
 };
+
+// Colore speciale dei veicoli "jolly": caricano passeggeri di qualunque colore
+export const WILD = -1;
 
 // Capienza: a pieno regime le auto portano 12-16 passeggeri e i bus 26-34 (nel gioco originale
 // i contatori arrivano a quasi 40); nei primi livelli molti meno.
@@ -26,7 +30,8 @@ export function capacityFor(type, capMul, rnd) {
   switch (type) {
     case 'truck': return 2 * Math.round(11 * capMul) + 4 * Math.floor(rnd() * 3);
     case 'coach': return 2 * Math.round(9 * capMul) + 4 * Math.floor(rnd() * 3);
-    case 'bus': return 2 * Math.round(8 * capMul) + 4 * Math.floor(rnd() * 3);
+    case 'van': return 2 * Math.round(8 * capMul) + 4 * Math.floor(rnd() * 3);
+    case 'moto': return Math.max(2, Math.round(2.5 * capMul)) + Math.floor(rnd() * 2);
     default: return 2 * Math.round(4 * capMul) + 2 * Math.floor(rnd() * 3);
   }
 }
@@ -56,7 +61,10 @@ export function levelConfig(n) {
     rows: Math.min(12, 6 + Math.floor(kk / 2)),
     vehicles: Math.min(50, 8 + kk * 3),
     colors: Math.min(COLORS.length, 3 + Math.floor(kk / 2)),
-    busRatio: Math.min(0.4, 0.2 + kk * 0.02),
+    vanRatio: Math.min(0.4, 0.2 + kk * 0.02),
+    motoRatio: kk >= 1 ? 0.14 : 0,
+    // veicoli jolly (dal livello 8): raccolgono i passeggeri di qualunque colore
+    wildCount: kk >= 7 ? Math.min(3, 1 + Math.floor((kk - 7) / 14)) : 0,
     coachRatio: kk >= 5 ? lin(0.04, 0.16, 5, 40) : 0,
     truckRatio: kk >= 9 ? lin(0.03, 0.14, 9, 50) : 0,
     capMul: Math.min(2, 0.8 + kk * 0.05),
@@ -115,22 +123,42 @@ export function isPathClear(v, occ, cols, rows) {
 // Regola di imbarco: il passeggero sale sul veicolo dello stesso colore parcheggiato
 // da più tempo che ha ancora posti liberi (first-fit).
 export function designBelt(parkedInit, gridOrder, slots, rnd) {
-  const parked = parkedInit.map((e) => ({ color: e.color, remaining: e.remaining }));
+  const parked = parkedInit.map((e) => ({ color: e.color, remaining: e.remaining, wild: !!e.wild }));
+  const palette = [...new Set([...parkedInit, ...gridOrder].filter((e) => !e.wild).map((e) => e.color))];
   const belt = [];
-  let next = 0;
+  belt.parkAt = []; // lunghezza della coda emessa al momento in cui ogni veicolo di gridOrder viene parcheggiato
+  let next = 0, guard = 0;
   while (next < gridOrder.length || parked.length > 0) {
+    if (++guard > 100000) throw new Error('designBelt: nessuna soluzione');
     const canPark = next < gridOrder.length && parked.length < slots;
-    const canEmit = parked.length > 0;
+    // un veicolo jolly può caricare solo passeggeri il cui colore non ha un veicolo parcheggiato con posti liberi
+    const busy = new Set(parked.filter((e) => !e.wild).map((e) => e.color));
+    const free = palette.filter((c) => !busy.has(c));
+    const emitters = parked.filter((e) => !e.wild || free.length > 0);
+    const canEmit = emitters.length > 0;
     const doPark = canPark && canEmit ? rnd() < 0.7 : canPark;
     if (doPark) {
       const g = gridOrder[next++];
-      parked.push({ color: g.color, remaining: g.cap });
+      belt.parkAt.push(belt.length);
+      parked.push({ color: g.wild ? WILD : g.color, remaining: g.cap, wild: !!g.wild });
+    } else if (!canEmit) {
+      throw new Error('designBelt: veicoli jolly senza colori disponibili');
     } else {
-      const color = parked[Math.floor(rnd() * parked.length)].color;
-      const total = parked.filter((e) => e.color === color).reduce((t, e) => t + e.remaining, 0);
+      // i jolly occupano uno slot finché non sono pieni: li si riempie volentieri
+      const wilds = emitters.filter((e) => e.wild);
+      const e0 = wilds.length && rnd() < 0.7 ? wilds[Math.floor(rnd() * wilds.length)] : emitters[Math.floor(rnd() * emitters.length)];
+      if (e0.wild) {
+        const k = rnd() < 0.5 ? e0.remaining : 1 + Math.floor(rnd() * e0.remaining);
+        for (let i = 0; i < k; i++) belt.push(free[Math.floor(rnd() * free.length)]);
+        e0.remaining -= k;
+        if (e0.remaining === 0) parked.splice(parked.indexOf(e0), 1);
+        continue;
+      }
+      const color = e0.color;
+      const total = parked.filter((e) => !e.wild && e.color === color).reduce((t, e) => t + e.remaining, 0);
       const k = rnd() < 0.45 ? total : 1 + Math.floor(rnd() * total);
       for (let i = 0; i < k; i++) {
-        const e = parked.find((x) => x.color === color);
+        const e = parked.find((x) => !x.wild && x.color === color);
         belt.push(color);
         e.remaining--;
         if (e.remaining === 0) parked.splice(parked.indexOf(e), 1);
@@ -230,7 +258,11 @@ function tryGenerate(n, seed) {
 
   for (let attempt = 0; attempt < 4000 && placed.length < cfg.vehicles; attempt++) {
     const r = rnd();
-    const type = r < cfg.truckRatio ? 'truck' : r < cfg.truckRatio + cfg.coachRatio ? 'coach' : r < cfg.truckRatio + cfg.coachRatio + cfg.busRatio ? 'bus' : 'car';
+    let type = 'car', acc = 0;
+    for (const [t, q] of [['truck', cfg.truckRatio], ['coach', cfg.coachRatio], ['van', cfg.vanRatio], ['moto', cfg.motoRatio]]) {
+      acc += q;
+      if (r < acc) { type = t; break; }
+    }
     const { len } = VEHICLE_TYPES[type];
     const cap = capacityFor(type, cfg.capMul, rnd);
     const horiz = rnd() < 0.5;
@@ -257,17 +289,31 @@ function tryGenerate(n, seed) {
   // Ordine di uscita garantito: inverso rispetto all'inserimento
   const order = placed.map((v) => v.id).reverse();
 
+  // Veicoli jolly: qualunque veicolo tranne le moto
+  const wildIds = new Set();
+  if (placed.length >= 6) {
+    const cand = placed.filter((v) => v.type !== 'moto').map((v) => v.id);
+    for (let i = 0; i < cfg.wildCount && cand.length; i++) wildIds.add(cand.splice(Math.floor(rnd() * cand.length), 1)[0]);
+  }
+  for (const v of placed) if (wildIds.has(v.id)) { v.wild = true; v.color = WILD; }
+
   // Colori: distribuzione bilanciata
+  const normal = placed.filter((v) => !v.wild);
   const palette = [];
-  for (let i = 0; i < placed.length; i++) palette.push(i % cfg.colors);
+  for (let i = 0; i < normal.length; i++) palette.push(i % cfg.colors);
   for (let i = palette.length - 1; i > 0; i--) {
     const j = Math.floor(rnd() * (i + 1));
     [palette[i], palette[j]] = [palette[j], palette[i]];
   }
-  placed.forEach((v, i) => (v.color = palette[i]));
+  normal.forEach((v, i) => (v.color = palette[i]));
 
   // Costruzione del nastro simulando la soluzione di progetto
-  const belt = designBelt([], order.map((id) => placed[id]), cfg.designSlots, rnd);
+  let belt;
+  try {
+    belt = designBelt([], order.map((id) => placed[id]), cfg.designSlots, rnd);
+  } catch (e) {
+    return null;
+  }
 
   return { n, seed, cols, rows, vehicles: placed, order, belt, designSlots: cfg.designSlots, ringShare: cfg.ringShare, targetVehicles: cfg.vehicles };
 }
@@ -276,6 +322,7 @@ export function generateLevel(n) {
   let best = null;
   for (let i = 0; i < 60; i++) {
     const lvl = tryGenerate(n, n * 7919 + i * 104729 + 17);
+    if (!lvl) continue;
     if (!simulateDesignSolution(lvl, lvl.designSlots)) continue;
     if (!best || lvl.vehicles.length > best.vehicles.length) best = lvl;
     if (lvl.vehicles.length >= lvl.targetVehicles) break;
@@ -283,27 +330,53 @@ export function generateLevel(n) {
   return best;
 }
 
-// Verifica "istantanea" (senza animazioni) che l'ordine dato vinca con `slots` slot.
-export function simulateBelt(belt, parkedInit, gridOrder, slots) {
-  const parked = parkedInit.map((e) => ({ color: e.color, remaining: e.remaining }));
-  let head = 0;
-  const board = () => {
-    for (;;) {
-      if (head >= belt.length) return;
-      const p = parked.find((e) => e.color === belt[head] && e.remaining > 0);
-      if (!p) return;
-      p.remaining--;
-      head++;
-      if (p.remaining === 0) parked.splice(parked.indexOf(p), 1);
-    }
+// Simulazione "istantanea" (senza animazioni) dell'imbarco, con le stesse regole del gioco:
+//  - un passeggero sale sul veicolo parcheggiato da più tempo del suo colore che ha posti liberi;
+//  - altrimenti, su un veicolo jolly parcheggiato, ma solo se di quel colore ci sono più passeggeri
+//    di quanti ne servano ai veicoli colorati (gli "extra" destinati ai jolly).
+export function makeSim(belt, parkedInit, gridOrder) {
+  const parked = parkedInit.map((e) => ({ color: e.color, remaining: e.remaining, wild: !!e.wild }));
+  const avail = {}, need = {};
+  for (const c of belt) avail[c] = (avail[c] || 0) + 1;
+  for (const e of parked) if (!e.wild) need[e.color] = (need[e.color] || 0) + e.remaining;
+  for (const v of gridOrder) if (!v.wild) need[v.color] = (need[v.color] || 0) + v.cap;
+  const sim = {
+    head: 0,
+    parked,
+    park(v) { parked.push({ color: v.wild ? WILD : v.color, remaining: v.cap, wild: !!v.wild }); },
+    // fa salire i passeggeri in testa alla coda (al massimo fino all'indice `limit`)
+    board(limit = Infinity) {
+      for (;;) {
+        if (sim.head >= belt.length || sim.head >= limit) return;
+        const c = belt[sim.head];
+        let e = parked.find((x) => !x.wild && x.color === c && x.remaining > 0);
+        if (e) need[c]--;
+        else if ((avail[c] || 0) - (need[c] || 0) > 0) e = parked.find((x) => x.wild && x.remaining > 0);
+        if (!e) return;
+        avail[c]--;
+        e.remaining--;
+        sim.head++;
+        if (e.remaining === 0) parked.splice(parked.indexOf(e), 1);
+      }
+    },
   };
-  board();
-  for (const v of gridOrder) {
-    if (parked.length >= slots) return false;
-    parked.push({ color: v.color, remaining: v.cap });
-    board();
+  return sim;
+}
+
+// Verifica che l'ordine dato vinca con `slots` slot. Se il nastro viene da designBelt (belt.parkAt)
+// i veicoli sono parcheggiati negli stessi istanti del progetto; altrimenti il più tardi possibile.
+export function simulateBelt(belt, parkedInit, gridOrder, slots) {
+  const sim = makeSim(belt, parkedInit, gridOrder);
+  const at = belt.parkAt;
+  for (let i = 0; i < gridOrder.length; i++) {
+    const limit = at ? at[i] : Infinity;
+    sim.board(limit);
+    if (at && sim.head < limit) return false;
+    if (sim.parked.length >= slots) return false;
+    sim.park(gridOrder[i]);
   }
-  return head === belt.length && parked.length === 0;
+  sim.board();
+  return sim.head === belt.length && sim.parked.length === 0;
 }
 
 export function simulateDesignSolution(level, slots = SLOT_COUNT) {

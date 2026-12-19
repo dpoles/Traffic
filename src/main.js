@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Belt } from './belt.js';
 import { createAudio } from './audio.js';
+import { buildVehicleBody } from './vehicles.js';
 import {
   COLORS,
   SLOT_COUNT,
@@ -10,6 +11,7 @@ import {
   designBelt,
   computeRemovalOrder,
   rearrange,
+  WILD,
   mulberry32,
   buildOccupancy,
   isPathClear,
@@ -113,14 +115,9 @@ scene.add(sun.target);
 const mats = {};
 const std = (hex, opts = {}) => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.55, metalness: 0.0, ...opts });
 COLORS.forEach((c, i) => (mats[i] = std(c.hex, { roughness: 0.4 })));
-const glassMat = std(0xcfeaff, { roughness: 0.15, metalness: 0.1 });
-const wheelMat = std(0x2b2d3a, { roughness: 0.8 });
-const lightMat = new THREE.MeshStandardMaterial({ color: 0xfff3b0, emissive: 0xffe680, emissiveIntensity: 0.6 });
 const arrowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 const arrowBadMat = new THREE.MeshBasicMaterial({ color: 0xff3b3b });
 
-const wheelGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.12, 14).rotateX(Math.PI / 2);
-const lightGeo = new THREE.BoxGeometry(0.06, 0.07, 0.16);
 
 const arrowShape = new THREE.Shape();
 [
@@ -184,7 +181,14 @@ function makeBadge(hex) {
     ctx.clearRect(0, 0, 256, 128);
     ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.roundRect(6, 6, 244, 116, 34); ctx.fill();
-    ctx.fillStyle = hex;
+    if (hex) {
+      ctx.fillStyle = hex;
+    } else {
+      // veicolo jolly: sfondo arcobaleno
+      const gr = ctx.createLinearGradient(16, 0, 240, 0);
+      ['#e5383b', '#ff8a1f', '#ffc914', '#2fc441', '#3a86ff', '#9b51ff'].forEach((c, i) => gr.addColorStop(i / 5, c));
+      ctx.fillStyle = gr;
+    }
     ctx.beginPath(); ctx.roundRect(16, 16, 224, 96, 26); ctx.fill();
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 84px "Trebuchet MS", "Arial Black", sans-serif';
@@ -199,102 +203,20 @@ function makeBadge(hex) {
 }
 
 function makeVehicleMesh(v) {
-  const g = new THREE.Group();
-  const L = v.len - 0.06;
-  const W = 0.92;
-  const mat = mats[v.color];
+  const { group: g, topY, L } = buildVehicleBody(v, mats);
   const isTruck = v.type === 'truck';
-  const isBus = v.type === 'bus' || v.type === 'coach';
-  const wheelY = 0.15;
-  let topY;
-
-  if (isBus) {
-    const bodyH = 0.95;
-    const body = new THREE.Mesh(new RoundedBoxGeometry(L, bodyH, W, 4, 0.14), mat);
-    body.position.y = wheelY + bodyH / 2 - 0.02;
-    g.add(body);
-    const win = new THREE.Mesh(new RoundedBoxGeometry(L * 0.74, 0.32, W + 0.03, 3, 0.06), glassMat);
-    win.position.set(-L * 0.06, wheelY + bodyH * 0.72, 0);
-    g.add(win);
-    const wind = new THREE.Mesh(new RoundedBoxGeometry(0.06, 0.24, W * 0.78, 2, 0.02), glassMat);
-    wind.position.set(L / 2 - 0.02, wheelY + bodyH * 0.7, 0);
-    g.add(wind);
-    topY = wheelY + bodyH - 0.02;
-    if (v.type === 'coach') {
-      // pullman snodato: giunto a soffietto al centro e finestrini per tutta la lunghezza
-      const joint = new THREE.Mesh(new RoundedBoxGeometry(0.16, bodyH * 0.9, W * 0.96, 2, 0.05), wheelMat);
-      joint.position.set(0, wheelY + bodyH / 2 - 0.02, 0);
-      g.add(joint);
-      const stripe = new THREE.Mesh(new RoundedBoxGeometry(L * 0.96, 0.07, W + 0.02, 2, 0.02), std(0xffffff, { roughness: 0.4 }));
-      stripe.position.set(0, wheelY + bodyH * 0.3, 0);
-      g.add(stripe);
-    }
-    // botole sul tetto
-    for (const k of [-0.28, 0.12]) {
-      const hatch = new THREE.Mesh(new RoundedBoxGeometry(0.3, 0.05, 0.3, 2, 0.02), std(0xffffff, { roughness: 0.4, transparent: true, opacity: 0.55 }));
-      hatch.position.set(L * k, topY + 0.02, 0);
-      g.add(hatch);
-    }
-  } else if (isTruck) {
-    // camion: motrice davanti e grande cassone dietro
-    const cabL = L * 0.26;
-    const cab = new THREE.Mesh(new RoundedBoxGeometry(cabL, 0.78, W, 4, 0.14), mat);
-    cab.position.set(L / 2 - cabL / 2, wheelY + 0.37, 0);
-    g.add(cab);
-    const cabWin = new THREE.Mesh(new RoundedBoxGeometry(cabL * 0.5, 0.26, W + 0.03, 3, 0.05), glassMat);
-    cabWin.position.set(L / 2 - cabL * 0.4, wheelY + 0.58, 0);
-    g.add(cabWin);
-    const boxL = L - cabL - 0.08;
-    const box = new THREE.Mesh(new RoundedBoxGeometry(boxL, 1.1, W + 0.04, 4, 0.1), std(0xf2f3fb, { roughness: 0.5 }));
-    box.position.set(-L / 2 + boxL / 2, wheelY + 0.53, 0);
-    g.add(box);
-    const band = new THREE.Mesh(new RoundedBoxGeometry(boxL + 0.02, 0.34, W + 0.07, 3, 0.06), mat);
-    band.position.set(-L / 2 + boxL / 2, wheelY + 0.9, 0);
-    g.add(band);
-    topY = wheelY + 1.08;
-  } else {
-    const bodyH = 0.62;
-    const body = new THREE.Mesh(new RoundedBoxGeometry(L, bodyH, W, 4, 0.12), mat);
-    body.position.y = wheelY + bodyH / 2 - 0.02;
-    g.add(body);
-    const cab = new THREE.Mesh(new RoundedBoxGeometry(L * 0.52, 0.46, W * 0.86, 4, 0.14), mat);
-    cab.position.set(-L * 0.06, wheelY + bodyH + 0.17, 0);
-    g.add(cab);
-    const win = new THREE.Mesh(new RoundedBoxGeometry(L * 0.46, 0.27, W * 0.9, 3, 0.05), glassMat);
-    win.position.set(-L * 0.06, wheelY + bodyH + 0.2, 0);
-    g.add(win);
-    topY = wheelY + bodyH + 0.4;
-  }
-  // ruote e fari
-  for (const sx of [-0.3, 0.3]) {
-    for (const sz of [-1, 1]) {
-      const w = new THREE.Mesh(wheelGeo, wheelMat);
-      w.position.set(sx * L, wheelY, sz * (W / 2 - 0.02));
-      w.castShadow = true;
-      g.add(w);
-    }
-  }
-  for (const sz of [-1, 1]) {
-    const l = new THREE.Mesh(lightGeo, lightMat);
-    l.position.set(L / 2, wheelY + 0.16, sz * W * 0.3);
-    g.add(l);
-  }
-  g.traverse((o) => {
-    if (o.isMesh) {
-      o.castShadow = true;
-      o.userData.vehicleId = v.id;
-    }
-  });
+  const isBig = v.type === 'van' || v.type === 'coach';
+  const isMoto = v.type === 'moto';
 
   // freccia sul tetto
   const arrow = new THREE.Mesh(arrowGeo, arrowMat);
-  arrow.position.set(isTruck ? -L * 0.2 : isBus ? 0 : -L * 0.06, topY + 0.012, 0);
-  arrow.scale.setScalar(isTruck ? 1.15 : isBus ? 1.25 : 1.0);
+  arrow.position.set(isTruck ? -L * 0.2 : isBig ? 0 : isMoto ? 0.05 : -0.07 * L, topY + 0.012, 0);
+  arrow.scale.setScalar(isTruck ? 1.15 : isBig ? 1.25 : isMoto ? 0.7 : 0.95);
   arrow.userData.vehicleId = v.id;
   g.add(arrow);
 
   // contatore dei passeggeri ancora da caricare (come nel gioco originale)
-  const badge = makeBadge(MAT_HEX(v.color));
+  const badge = makeBadge(v.wild ? null : MAT_HEX(v.color));
   badge.sprite.position.set(-(L / 2 + 0.3), 0.3, 0);
   badge.sprite.visible = false;
   g.add(badge.sprite);
@@ -631,6 +553,9 @@ const ui = {
   bVip: document.getElementById('b-vip'),
   bArrange: document.getElementById('b-arrange'),
   bShuffle: document.getElementById('b-shuffle'),
+  bTurret: document.getElementById('b-turret'),
+  aim: document.getElementById('aim'),
+  aimChips: document.getElementById('aim-chips'),
 };
 
 let G = null; // stato del livello corrente
@@ -638,8 +563,24 @@ const tmp = new THREE.Vector3();
 
 function clearLevel() {
   if (!G) return;
-  G.vehicles.forEach((v) => v.mesh && scene.remove(v.mesh));
+  G.vehicles.forEach((v) => {
+    if (!v.mesh) return;
+    scene.remove(v.mesh);
+    v.mesh.traverse((o) => o.isMesh && o.geometry.dispose());
+    v.mesh.userData.badge.sprite.material.map.dispose();
+  });
   G.belt.dispose();
+}
+
+// passeggeri ancora in coda per colore e posti ancora da riempire sui veicoli colorati (vedi tryBoard)
+function recount() {
+  G.avail = {};
+  G.need = {};
+  for (const p of G.belt.remaining()) G.avail[p.color] = (G.avail[p.color] || 0) + 1;
+  for (const v of G.vehicles) {
+    if (v.wild || v.state === 'leaving' || v.state === 'gone') continue;
+    G.need[v.color] = (G.need[v.color] || 0) + Math.max(0, v.cap - v.reserved);
+  }
 }
 
 function startLevel(n) {
@@ -652,7 +593,7 @@ function startLevel(n) {
   const vehicles = lvl.vehicles.map((src) => {
     const v = { ...src, state: 'grid', boarded: 0, reserved: 0, slot: -1, seq: -1, shake: 0, anim: null };
     v.mesh = makeVehicleMesh(v);
-    v.psc = Math.min(PARK_SC, (SLOT_LEN - 0.15) / (v.len - 0.06));
+    v.psc = v.type === 'moto' ? 1.3 : Math.min(PARK_SC, (SLOT_LEN - 0.15) / (v.len - 0.06));
     const cells = vehicleCells(v);
     const cx = cells.reduce((s, c) => s + cellX(c[0], lvl.cols), 0) / cells.length;
     const cz = cells.reduce((s, c) => s + cellZ(c[1]), 0) / cells.length;
@@ -662,7 +603,7 @@ function startLevel(n) {
     const [dx, dy] = vehicleDir(v);
     v.heading = Math.atan2(-dy, dx) + GRID_ROT;
     v.mesh.rotation.y = v.heading;
-    v.mesh.scale.setScalar(GRID_SC);
+    v.mesh.scale.setScalar(v.type === 'moto' ? GRID_SC * 1.2 : GRID_SC);
     scene.add(v.mesh);
     return v;
   });
@@ -678,7 +619,12 @@ function startLevel(n) {
     occ: buildOccupancy(vehicles),
     slots: new Array(TOTAL_SLOTS).fill(null),
     vipActive: false,
-    boosters: { vip: BOOSTER_USES, arrange: BOOSTER_USES, shuffle: BOOSTER_USES },
+    boosters: { vip: BOOSTER_USES, arrange: BOOSTER_USES, shuffle: BOOSTER_USES, turret: BOOSTER_USES },
+    avail: {},
+    need: {},
+    turretT: 0,
+    turretFx: null,
+    aiming: false,
     plan: lvl.order.slice(),
     arrangeT: 0,
     belt,
@@ -690,6 +636,10 @@ function startLevel(n) {
     pops: [],
     time: 0,
   };
+  recount();
+  ui.aim.classList.remove('show');
+  ui.bTurret.classList.remove('on');
+  turret.g.visible = false;
   ui.level.textContent = 'Livello ' + n;
   ui.overlay.classList.remove('show');
   ui.hint.classList.toggle('show', n === 1);
@@ -834,13 +784,22 @@ function tapVehicle(id) {
 // (e con posti liberi) del suo stesso colore
 function tryBoard(p) {
   // la fila indiana ha un ritmo: al massimo un passeggero ogni BOARD_INTERVAL secondi
-  if (G.time < G.nextBoard) return false;
+  if (G.time < G.nextBoard || p.doomed) return false;
   let target = null;
   for (const v of G.slots) {
-    if (v && v.color === p.color && v.reserved < v.cap && (!target || v.seq < target.seq)) target = v;
+    if (v && !v.wild && v.color === p.color && v.reserved < v.cap && (!target || v.seq < target.seq)) target = v;
+  }
+  // veicolo jolly: prende chi non ha un veicolo del suo colore a cui salire, ma solo se di quel colore
+  // ci sono più passeggeri di quanti ne servano ai veicoli colorati (così nessun colore resta a corto)
+  if (!target && G.avail[p.color] - (G.need[p.color] || 0) > 0) {
+    for (const v of G.slots) {
+      if (v && v.wild && v.reserved < v.cap && (!target || v.seq < target.seq)) target = v;
+    }
   }
   if (!target || target.state !== 'parked') return false;
   G.nextBoard = G.time + BOARD_INTERVAL;
+  G.avail[p.color]--;
+  if (!target.wild) G.need[p.color]--;
   target.reserved++;
   p.where = 'flight';
   target.mesh.userData.badge.set(target.cap - target.reserved);
@@ -860,9 +819,9 @@ function tryBoard(p) {
 // polvere bianca quando i veicoli partono e arrivano
 const puffGeo = new THREE.SphereGeometry(0.2, 14, 10);
 const puffs = [];
-function spawnDust(x, z, n = 6, power = 1) {
+function spawnDust(x, z, n = 6, power = 1, hex = 0xffffff) {
   for (let i = 0; i < n && puffs.length < 90; i++) {
-    const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }));
+    const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.85, depthWrite: false }));
     const a = Math.random() * Math.PI * 2, r = Math.random() * 0.35;
     m.position.set(x + Math.cos(a) * r, 0.15, z + Math.sin(a) * r);
     scene.add(m);
@@ -948,6 +907,7 @@ function update(dt) {
         sfx.park();
         spawnDust(SLOT_X(v.slot), SLOT_Z + 1.2, 5, 0.8);
         v.anim = null;
+        if (v.boarded >= v.cap) departVehicle(v); // niente passeggeri da caricare (torretta)
       }
     } else if (v.state === 'leaving') {
       const a = v.anim;
@@ -1025,11 +985,14 @@ function update(dt) {
       sfx.board();
       f.v.pop = 0.18;
       G.flights.splice(i, 1);
-      if (f.v.boarded === f.v.cap) departVehicle(f.v);
+      if (f.v.state === 'parked' && f.v.boarded >= f.v.cap) departVehicle(f.v);
     }
   }
 
   updatePuffs(dt);
+  updateTracers(dt);
+  updateTurret(dt);
+  if (G.turretT > 0) G.turretT -= dt;
   if (G.arrangeT > 0) G.arrangeT -= dt;
   const vm = slotMeshes[0];
   if (vm.pop > 0) {
@@ -1060,7 +1023,7 @@ function checkEnd(dt) {
   }
   // sconfitta: slot tutti occupati e nessun passeggero sull'anello può salire su un veicolo parcheggiato.
   // Se l'anello ha ancora dei vuoti che i rami possono riempire, si aspetta.
-  if (G.belt.count() && !G.flights.length && slotsFull()) {
+  if (G.belt.count() && !G.flights.length && !(G.turretT > 0) && slotsFull()) {
     const any = G.belt.ringHasMatch((color) => G.slots.some((v) => v && v.color === color && v.reserved < v.cap));
     const refilling = G.belt.ringHoles() > 0 && !G.belt.feedersEmpty();
     if (!any && !refilling) {
@@ -1143,6 +1106,8 @@ function refreshBoosters() {
   set(ui.bVip, G.boosters.vip, G.vipActive);
   set(ui.bArrange, G.boosters.arrange, false);
   set(ui.bShuffle, G.boosters.shuffle, false);
+  set(ui.bTurret, G.boosters.turret, G.belt.count() < 1);
+  if (G.phase !== 'play') hideAim();
 }
 
 // VIP: sblocca lo slot extra
@@ -1171,12 +1136,15 @@ function useShuffle() {
   const rnd = mulberry32((Math.random() * 1e9) | 0);
   const order = computeRemovalOrder(grid, G.level.cols, G.level.rows, rnd);
   if (!order) return false;
-  const parkedInit = parked.map((v) => ({ color: v.color, remaining: v.cap - v.reserved })).filter((e) => e.remaining > 0);
+  const parkedInit = parked.map((v) => ({ color: v.wild ? WILD : v.color, remaining: v.cap - v.reserved, wild: !!v.wild })).filter((e) => e.remaining > 0);
   const total = parkedInit.reduce((t, e) => t + e.remaining, 0) + order.reduce((t, v) => t + v.cap, 0);
   if (total !== G.belt.count()) return false;
   const active = G.vipActive ? TOTAL_SLOTS : SLOT_COUNT;
   const slots = Math.max(parkedInit.length, active - 1);
-  G.belt.recolor(designBelt(parkedInit, order, slots, rnd));
+  let nb;
+  try { nb = designBelt(parkedInit, order, slots, rnd); } catch (e) { return false; }
+  G.belt.recolor(nb);
+  recount();
   sfx.shuffle();
   G.plan = order.map((v) => v.id);
   G.boosters.shuffle--;
@@ -1190,7 +1158,7 @@ function useArrange() {
   const { parked, grid } = currentState();
   if (grid.length < 2) return false;
   const pr = {};
-  for (const v of parked) pr[v.color] = (pr[v.color] || 0) + (v.cap - v.reserved);
+  for (const v of parked) if (!v.wild) pr[v.color] = (pr[v.color] || 0) + (v.cap - v.reserved);
   const res = rearrange(grid, G.level.cols, G.level.rows, G.belt.remaining().map((p) => p.color), pr);
   if (!res) return false;
   for (const r of res) {
@@ -1223,9 +1191,179 @@ function useArrange() {
   return true;
 }
 
+
+// ---------------------------------------------------------------------------
+// Torretta: elimina tutti i passeggeri di un colore scelto dal giocatore
+// ---------------------------------------------------------------------------
+const turret = (() => {
+  const g = new THREE.Group();
+  const dark = std(0x3b3e4f, { roughness: 0.5, metalness: 0.3 });
+  const steel = std(0xb9bed0, { roughness: 0.35, metalness: 0.5 });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.72, 0.28, 20), dark);
+  base.position.y = 0.14;
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 0.06, 20), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  ring.position.y = 0.3;
+  const head = new THREE.Group();
+  head.position.y = 0.62;
+  const body = new THREE.Mesh(new RoundedBoxGeometry(0.82, 0.42, 0.66, 3, 0.14), steel);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.26, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  dome.position.set(-0.05, 0.2, 0);
+  head.add(body, dome);
+  for (const z of [-0.17, 0.17]) {
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.95, 10).rotateZ(Math.PI / 2), dark);
+    barrel.position.set(0.7, 0.02, z);
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.1, 10).rotateZ(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd25a }));
+    tip.position.set(1.2, 0.02, z);
+    head.add(barrel, tip);
+  }
+  g.add(base, ring, head);
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  g.visible = false;
+  scene.add(g);
+  return { g, head, ring, dome, pos: new THREE.Vector3(0, 0, -4.9), scale: 0.85 };
+})();
+turret.g.position.copy(turret.pos);
+
+// scie luminose dei colpi
+const tracers = [];
+const tracerGeo = new THREE.BoxGeometry(1, 0.06, 0.06);
+function spawnTracer(from, to, hex) {
+  const m = new THREE.Mesh(tracerGeo, new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.95 }));
+  const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+  const len = Math.hypot(dx, dy, dz);
+  m.scale.x = len;
+  m.position.set(from.x + dx / 2, from.y + dy / 2, from.z + dz / 2);
+  m.rotation.order = 'YZX';
+  m.rotation.y = Math.atan2(-dz, dx);
+  m.rotation.z = Math.asin(dy / Math.max(len, 1e-6));
+  scene.add(m);
+  tracers.push({ m, t: 0 });
+}
+function updateTracers(dt) {
+  for (let i = tracers.length - 1; i >= 0; i--) {
+    const q = tracers[i];
+    q.t += dt;
+    q.m.material.opacity = 0.95 * (1 - q.t / 0.09);
+    if (q.t >= 0.09) {
+      scene.remove(q.m);
+      q.m.material.dispose();
+      tracers.splice(i, 1);
+    }
+  }
+}
+
+function hideAim() {
+  if (!G) return;
+  G.aiming = false;
+  ui.aim.classList.remove('show');
+  ui.bTurret.classList.remove('on');
+}
+
+// scelta del colore da eliminare
+function showAim() {
+  if (G.boosters.turret <= 0 || G.turretFx) return;
+  ui.aimChips.innerHTML = '';
+  let any = false;
+  COLORS.forEach((c, i) => {
+    const n = G.avail[i] || 0;
+    if (n <= 0) return;
+    any = true;
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.style.background = '#' + c.hex.toString(16).padStart(6, '0');
+    b.innerHTML = '<span>' + n + '</span>';
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hideAim();
+      useTurret(i);
+    });
+    ui.aimChips.appendChild(b);
+  });
+  if (!any) return;
+  G.aiming = true;
+  ui.aim.classList.add('show');
+  ui.bTurret.classList.add('on');
+}
+
+// toglie `amount` posti dalla capienza dei veicoli indicati (prima quelli già parcheggiati, poi quelli in griglia)
+function shrinkCaps(list, amount) {
+  const rank = (v) => (v.state === 'grid' ? 1e6 - v.cap : v.seq);
+  for (const v of list.slice().sort((a, b) => rank(a) - rank(b))) {
+    if (amount <= 0) break;
+    const d = Math.min(v.cap - v.reserved, amount);
+    if (d <= 0) continue;
+    v.cap -= d;
+    amount -= d;
+    if (v.state !== 'grid') v.mesh.userData.badge.set(v.cap - v.reserved);
+    // veicolo parcheggiato che non ha più nessuno da aspettare: riparte subito
+    if (v.state === 'parked' && v.boarded >= v.cap) departVehicle(v);
+  }
+  return amount;
+}
+
+function useTurret(color) {
+  if (!G || G.phase !== 'play' || G.boosters.turret <= 0 || G.turretFx) return false;
+  const list = G.belt.remaining().filter((p) => p.color === color && !p.doomed);
+  if (!list.length) return false;
+  const K = list.length;
+  list.forEach((p) => (p.doomed = true));
+  // i posti che servivano a quel colore spariscono con i suoi passeggeri; l'eventuale eccedenza
+  // (passeggeri destinati ai jolly) toglie posti ai veicoli jolly
+  const live = (v) => v.state === 'grid' || v.state === 'driving' || v.state === 'parked';
+  const left = shrinkCaps(G.vehicles.filter((v) => live(v) && !v.wild && v.color === color), K);
+  G.need[color] = Math.max(0, (G.need[color] || 0) - (K - left));
+  shrinkCaps(G.vehicles.filter((v) => live(v) && v.wild), left);
+  G.avail[color] = Math.max(0, (G.avail[color] || 0) - K);
+  G.boosters.turret--;
+  const gap = Math.min(0.12, 1.6 / K);
+  G.turretFx = { t: 0, list, i: 0, gap, color, hex: COLORS[color].hex, last: 0.35 + (K - 1) * gap };
+  G.turretT = G.turretFx.last + 1.2;
+  turret.ring.material.color.setHex(COLORS[color].hex);
+  turret.dome.material.color.setHex(COLORS[color].hex);
+  turret.g.visible = true;
+  turret.g.scale.setScalar(0.01);
+  sfx.turretOn();
+  refreshBoosters();
+  return true;
+}
+
+const _muz = new THREE.Vector3();
+const _tgt = new THREE.Vector3();
+function updateTurret(dt) {
+  const fx = G.turretFx;
+  if (!fx) return;
+  fx.t += dt;
+  const sc = turret.scale;
+  const appear = Math.min(1, fx.t / 0.3);
+  const vanish = Math.max(0, Math.min(1, (fx.t - fx.last - 0.7) / 0.3));
+  const e = appear * appear * (3 - 2 * appear);
+  turret.g.scale.setScalar(Math.max(0.01, sc * e * (1 - vanish)));
+  turret.g.position.y = (1 - e) * -0.3;
+  while (fx.i < fx.list.length && fx.t - 0.35 >= fx.i * fx.gap) {
+    const p = fx.list[fx.i++];
+    if (p.hidden) continue;
+    _tgt.set(p.pos.x, 0.45, p.pos.z);
+    const yaw = Math.atan2(-(_tgt.z - turret.pos.z), _tgt.x - turret.pos.x);
+    turret.head.rotation.y = yaw;
+    _muz.set(turret.pos.x + Math.cos(yaw) * 1.1 * sc, 0.62 * sc, turret.pos.z - Math.sin(yaw) * 1.1 * sc);
+    spawnTracer(_muz, _tgt, 0xffe27a);
+    spawnDust(p.pos.x, p.pos.z, 2, 0.9, fx.hex);
+    G.belt.remove(p);
+    sfx.shot();
+  }
+  if (fx.t > fx.last + 1.0) {
+    turret.g.visible = false;
+    G.turretFx = null;
+  }
+}
+
 ui.bVip.addEventListener('click', () => G.phase === 'play' && useVip());
 ui.bShuffle.addEventListener('click', () => G.phase === 'play' && useShuffle());
 ui.bArrange.addEventListener('click', () => G.phase === 'play' && useArrange());
+ui.bTurret.addEventListener('click', () => {
+  if (G.phase !== 'play') return;
+  if (G.aiming) hideAim(); else showAim();
+});
 
 ui.restart.addEventListener('click', () => { paused = false; ui.pause.classList.remove('on'); G && startLevel(G.n); });
 ui.pause.addEventListener('click', () => { paused = !paused; ui.pause.classList.toggle('on', paused); audio.setPaused(paused); });
@@ -1356,6 +1494,6 @@ window.__game = {
   pathClear: (id, occ) => isPathClear(G.vehicles[id], occ, G.level.cols, G.level.rows),
   audio,
   applyTheme: (n) => { applyTheme(n); G && startLevel(G.n); },
-  boost: (name) => ({ vip: useVip, shuffle: useShuffle, arrange: useArrange })[name](),
+  boost: (name, arg) => ({ vip: useVip, shuffle: useShuffle, arrange: useArrange, turret: useTurret })[name](arg),
   step: (dt, n = 1) => { for (let i = 0; i < n; i++) update(dt); },
 };

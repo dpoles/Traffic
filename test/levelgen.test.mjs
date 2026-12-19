@@ -27,10 +27,17 @@ for (let n = 1; n <= 60; n++) {
   if (n <= 12 || n % 10 === 0) console.log(`L${n}: ${lvl.cols}x${lvl.rows} veicoli ${lvl.vehicles.length}/${lvl.targetVehicles} liberi ${free} passeggeri ${lvl.belt.length}`);
   totalPass++;
 }
-console.log(`OK: ${totalPass} livelli verificati`);
+const wildLevels = [];
+for (let n = 1; n <= 60; n++) if (generateLevel(n).vehicles.some((v) => v.wild)) wildLevels.push(n);
+assert.ok(wildLevels.length > 20, 'jolly presenti nei livelli alti');
+assert.equal(Math.min(...wildLevels) >= 8, true, 'i jolly iniziano dal livello 8');
+const types = new Set();
+for (let n = 1; n <= 60; n++) generateLevel(n).vehicles.forEach((v) => types.add(v.type));
+assert.deepEqual([...types].sort(), ['car', 'coach', 'moto', 'truck', 'van']);
+console.log(`OK: ${totalPass} livelli verificati (jolly in ${wildLevels.length} livelli)`);
 
 // ---- Booster: Mescola (designBelt da stato parziale) e Disporre (rearrange) ----
-import { designBelt, computeRemovalOrder, rearrange, simulateBelt, mulberry32 } from '../src/levelgen.js';
+import { designBelt, computeRemovalOrder, rearrange, simulateBelt, makeSim, mulberry32, WILD } from '../src/levelgen.js';
 
 let boosterChecks = 0;
 for (let n = 1; n <= 40; n++) {
@@ -38,18 +45,10 @@ for (let n = 1; n <= 40; n++) {
   const rnd = mulberry32(n * 31 + 5);
   // stato a metà partita: parcheggia i primi k veicoli dell'ordine di progetto e consuma il nastro (first-fit)
   const k = Math.min(lvl.order.length - 1, 1 + Math.floor(rnd() * 4));
-  const parked = [];
-  let head = 0;
-  const board = () => {
-    for (;;) {
-      if (head >= lvl.belt.length) return;
-      const p = parked.find((e) => e.color === lvl.belt[head] && e.remaining > 0);
-      if (!p) return;
-      p.remaining--; head++;
-      if (!p.remaining) parked.splice(parked.indexOf(p), 1);
-    }
-  };
-  for (let i = 0; i < k; i++) { const v = lvl.vehicles[lvl.order[i]]; parked.push({ color: v.color, remaining: v.cap }); board(); }
+  const sim = makeSim(lvl.belt, [], lvl.order.map((id) => lvl.vehicles[id]));
+  for (let i = 0; i < k; i++) { sim.board(lvl.belt.parkAt[i]); sim.park(lvl.vehicles[lvl.order[i]]); }
+  sim.board(lvl.belt.parkAt[k]);
+  const parked = sim.parked, head = sim.head;
   const grid = lvl.order.slice(k).map((id) => lvl.vehicles[id]);
   const rest = lvl.belt.slice(head);
   const remainingSeats = parked.reduce((s, e) => s + e.remaining, 0) + grid.reduce((s, v) => s + v.cap, 0);
@@ -63,11 +62,11 @@ for (let n = 1; n <= 40; n++) {
   assert.equal(nb.length, rest.length, `L${n}: Mescola cambia il numero di passeggeri`);
   assert.ok(simulateBelt(nb, parked, order, slots), `L${n}: Mescola non risolvibile`);
   const count = (a) => a.slice().sort().join(',');
-  assert.equal(count(nb), count(rest), `L${n}: Mescola cambia la composizione dei colori`);
+  if (!lvl.vehicles.some((v) => v.wild)) assert.equal(count(nb), count(rest), `L${n}: Mescola cambia la composizione dei colori`);
 
   // Disporre: configurazione valida, stessi veicoli, ordine esistente
   const pr = {};
-  parked.forEach((e) => (pr[e.color] = (pr[e.color] || 0) + e.remaining));
+  parked.forEach((e) => { if (!e.wild) pr[e.color] = (pr[e.color] || 0) + e.remaining; });
   const res = rearrange(grid, lvl.cols, lvl.rows, rest, pr, rnd);
   assert.ok(res, `L${n}: Disporre non trova una disposizione`);
   const moved = grid.map((v) => ({ ...v, ...res.find((r) => r.id === v.id) }));

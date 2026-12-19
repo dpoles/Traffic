@@ -15,7 +15,7 @@ export function createAudio(opts = {}) {
   let unlocked = false;
   let timer = null;
   let nextT = 0, step = 0;
-  let lastBoard = -1, chain = 0, lastPop = 0;
+  let lastBoard = -1, chain = 0, lastPop = 0, lastShot = 0;
 
   function build() {
     if (!ctx) {
@@ -191,6 +191,22 @@ export function createAudio(opts = {}) {
         noise({ t: t + i * 0.055, dur: 0.03, vol: 0.06, type: 'highpass', f0: 4000 });
       }
       tone({ type: 'triangle', f0: hz(84), t: t + 0.42, dur: 0.25, vol: 0.12 });
+    },
+    // la torretta si apre
+    turretOn() {
+      if (!live()) return;
+      const t = now();
+      tone({ type: 'sawtooth', f0: 120, f1: 520, t, dur: 0.3, vol: 0.12, attack: 0.02 });
+      noise({ t, dur: 0.25, vol: 0.08, type: 'bandpass', f0: 600, f1: 2400, q: 1.5 });
+    },
+    // colpo della torretta (molto ravvicinati: limitati a uno ogni 30 ms)
+    shot() {
+      if (!live()) return;
+      const t = now();
+      if (t - lastShot < 0.03) return;
+      lastShot = t;
+      tone({ type: 'square', f0: 900 + Math.random() * 300, f1: 260, t, dur: 0.07, vol: 0.08 });
+      noise({ t, dur: 0.05, vol: 0.09, type: 'highpass', f0: 2500 });
     },
     win() {
       if (!live()) return;
