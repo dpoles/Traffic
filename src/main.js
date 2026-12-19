@@ -19,18 +19,19 @@ import {
 // ---------------------------------------------------------------------------
 // Layout del mondo (unità = 1 cella della griglia)
 // ---------------------------------------------------------------------------
-const CELL = 1;
+const CELL = 0.82; // cella della griglia (più piccola della scala dei veicoli, come nel video)
+const GRID_SC = 0.82; // scala dei veicoli parcheggiati in griglia
 const TOTAL_SLOTS = SLOT_COUNT + 1; // indice 0 = slot VIP (sbloccabile col booster), 1..5 = slot normali
-const RUN_SPEED = 10; // velocità dei passeggeri che corrono verso il veicolo
-const BOARD_INTERVAL = 0.025; // intervallo minimo tra due passeggeri che salgono
+const RUN_SPEED = 6.5; // velocità dei passeggeri che corrono verso il veicolo
+const BOARD_INTERVAL = 0.05; // intervallo minimo tra due passeggeri che salgono
 const BOOSTER_USES = 1; // usi di ogni booster per livello
 const SLOT_X = (i) => (i - (TOTAL_SLOTS - 1) / 2) * 1.55;
 const SLOT_Z = -0.7;
 const SLOT_LEN = 3.2;
 const SLOT_W = 1.2;
 const ROAD_Z = 1.5; // corsia davanti agli slot
-const GRID_TOP = 2.6; // z del bordo superiore della griglia
-const GATE = new THREE.Vector3(0, 0, -6.0); // punto di uscita dei passeggeri
+const GRID_TOP = 2.4; // z del bordo superiore della griglia
+const GATE = new THREE.Vector3(0, 0, -3.7); // punto di uscita dei passeggeri
 
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -147,7 +148,7 @@ function makeBadge(hex) {
 
 function makeVehicleMesh(v) {
   const g = new THREE.Group();
-  const L = v.len * CELL - 0.1;
+  const L = v.len - 0.1;
   const W = 0.8;
   const mat = mats[v.color];
   const isBus = v.type === 'bus';
@@ -246,8 +247,8 @@ function addPlane(w, d, x, z, color, y = 0, receive = true, radius = 0) {
 
 // Terra: parte alta rosa (giardino), parte bassa lavanda (parcheggio)
 addPlane(60, 60, 0, -20, 0xf0c9d6, -0.02);
-addPlane(60, 40, 0, 14.4, 0xc6c9e6, -0.015); // fino a z=-5.6 circa
-addPlane(13, 7.5, 0, -1.85, 0x6e7189, 0.0, true, 0.5); // asfalto slot
+addPlane(60, 40, 0, 15.7, 0xc6c9e6, -0.015); // parcheggio: da z=-4.3 in giù
+addPlane(13, 6.4, 0, -1.1, 0x6e7189, 0.0, true, 0.5); // asfalto slot (fascia sottile, come nell'originale)
 const slotMeshes = [];
 function labelTexture(text, color) {
   const c = document.createElement('canvas');
@@ -358,6 +359,7 @@ function startLevel(n) {
     const [dx, dy] = vehicleDir(v);
     v.heading = Math.atan2(-dy, dx);
     v.mesh.rotation.y = v.heading;
+    v.mesh.scale.setScalar(GRID_SC);
     scene.add(v.mesh);
     return v;
   });
@@ -538,7 +540,7 @@ function tryBoard(p) {
   const front = new THREE.Vector3(SLOT_X(target.slot), 0, SLOT_Z - SLOT_LEN / 2 - 0.1);
   target.mesh.updateMatrixWorld(true);
   const roof = target.mesh.localToWorld(new THREE.Vector3(0, target.mesh.userData.topY, 0));
-  const pts = [start, new THREE.Vector3(0, 0, GATE.z + 0.35), front, roof];
+  const pts = [start, new THREE.Vector3(0, 0, GATE.z + 0.3), front, roof];
   const lens = [0];
   for (let i = 1; i < pts.length; i++) lens.push(lens[i - 1] + pts[i].distanceTo(pts[i - 1]));
   G.flights.push({ p, v: target, pts, lens, total: lens[lens.length - 1], d: 0 });
@@ -602,6 +604,7 @@ function update(dt) {
       m.position.copy(tmp);
       v.heading = angleLerp(v.heading, h, Math.min(1, dt * 14));
       m.rotation.y = v.heading;
+      if (m.scale.x < 1) m.scale.setScalar(Math.min(1, m.scale.x + dt * 1.6));
       if (a.d >= a.total) {
         v.state = 'parked';
         m.position.set(SLOT_X(v.slot), 0, SLOT_Z);
@@ -854,7 +857,7 @@ ui.restart.addEventListener('click', () => G && startLevel(G.n));
 // ---------------------------------------------------------------------------
 // Camera
 // ---------------------------------------------------------------------------
-const PITCH = (64 * Math.PI) / 180;
+const PITCH = (60 * Math.PI) / 180;
 
 function fitCamera() {
   const w = canvas.clientWidth || window.innerWidth;
@@ -871,7 +874,7 @@ function fitCamera() {
     beltHalfW = e.halfW + 0.9;
   }
   const halfW = Math.max(cols / 2 + 1.3, 4.6, beltHalfW);
-  const zBottom = GRID_TOP + rows + 1.2;
+  const zBottom = GRID_TOP + rows * CELL + 1.2;
   const zTop = Math.min(beltMinZ, GATE.z - 3);
   const pts = [
     [-halfW, zTop], [halfW, zTop], [-halfW, zBottom], [halfW, zBottom],

@@ -11,22 +11,22 @@ import * as THREE from 'three';
 //  - I passeggeri sono disegnati con un'unica InstancedMesh (centinaia di persone, una sola draw call).
 // ---------------------------------------------------------------------------
 
-const ROW_GAP = 0.25; // distanza minima tra le righe lungo l'anello
-const COL_GAP = 0.25; // distanza tra le colonne
-const FEED_GAP = 0.25; // distanza tra le righe nei rami
+const ROW_GAP = 0.32; // distanza minima tra le righe lungo l'anello
+const COL_GAP = 0.32; // distanza tra le colonne
+const FEED_GAP = 0.32; // distanza tra le righe nei rami
 const FEED_ROWS_MAX = 26; // righe massime per ramo
-const MAX_P = 20; // perimetro massimo dell'anello
-const MAX_ROW_GAP = 0.3; // oltre questa spaziatura l'anello sembrerebbe troppo rado
-export const PERSON_SCALE = 0.9;
-export const RING_SPEED = 3.0; // unità al secondo
+const MAX_P = 24; // perimetro massimo dell'anello
+const MAX_ROW_GAP = 0.36; // oltre questa spaziatura l'anello sembrerebbe troppo rado
+export const PERSON_SCALE = 1.2;
+export const RING_SPEED = 1.8; // unità al secondo
 const GATE_WINDOW = 1.0; // tratto prima del cancello in cui si può salire
 const A_RATIO = 1.5; // rapporto tra semiassi dell'ellisse
 const DENT = 0.9; // quanto il lato superiore dell'anello si incava (forma a cuore)
 const DENT_WIDTH = 0.7;
 const EAR = 0.85; // distanza angolare (rad) dal centro in alto a cui entrano i rami
 
-const laneWidth = (cols) => cols * COL_GAP + 0.35;
-const minPerimeter = (cols) => 5.5 + 2.2 * cols;
+const laneWidth = (cols) => cols * COL_GAP + 0.4;
+const minPerimeter = (cols) => 6.5 + 2.5 * cols;
 
 // Dimensiona anello e rami in base al numero di passeggeri.
 // share = quota di passeggeri che sta sull'anello all'inizio (il resto aspetta nei rami)
