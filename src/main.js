@@ -4,7 +4,6 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Belt } from './belt.js';
 import { createAudio } from './audio.js';
 import { buildVehicleBody, M as VMAT } from './vehicles.js';
-import { makeObstacle } from './obstacles.js';
 import { renderBoosterIcons } from './icons.js';
 import {
   COLORS,
@@ -18,7 +17,6 @@ import {
   mulberry32,
   buildOccupancy,
   pathCells,
-  OBSTACLE_ID,
   isPathClear,
   vehicleCells,
   vehicleDir,
@@ -695,7 +693,6 @@ function clearLevel() {
     v.mesh.traverse((o) => o.isMesh && o.geometry.dispose());
     v.mesh.userData.badge.sprite.material.map.dispose();
   });
-  G.obstacles.forEach((o) => scene.remove(o.mesh)); // geometrie e materiali degli ostacoli sono condivisi
   hintRing.visible = false;
   G.belt.dispose();
 }
@@ -743,15 +740,6 @@ function startLevel(n) {
     return v;
   });
 
-  const obstacles = lvl.obstacles.map((o) => {
-    const mesh = makeObstacle(o.kind);
-    mesh.position.copy(gridToWorld(new THREE.Vector3(cellX(o.x, lvl.cols), 0, cellZ(o.y))));
-    mesh.rotation.y = GRID_ROT;
-    mesh.scale.setScalar(CELL * 1.02);
-    scene.add(mesh);
-    return { ...o, mesh, dead: false };
-  });
-
   const belt = new Belt(scene, personGeo, PALETTE, GATE.z);
   Object.assign(belt.colors, { wall: TH().wall, border: TH().border, floor: TH().floor });
   belt.build(lvl.belt, lvl.ringShare);
@@ -760,8 +748,7 @@ function startLevel(n) {
     n,
     level: lvl,
     vehicles,
-    obstacles,
-    occ: buildOccupancy(vehicles, obstacles),
+    occ: buildOccupancy(vehicles),
     slots: new Array(TOTAL_SLOTS).fill(null),
     vipActive: false,
     hintId: -1,
@@ -800,8 +787,6 @@ function startLevel(n) {
   paintCoins();
   const notes = [];
   if (vehicles.some((v) => v.special === 'police')) notes.push('🚓 La polizia salta il traffico');
-  if (vehicles.some((v) => v.special === 'plow')) notes.push('🚜 La ruspa spazza via gli ostacoli');
-  else if (obstacles.length) notes.push('🚧 Gli ostacoli non si spostano');
   showBanner(n, G.diff, notes);
   ui.overlay.classList.remove('show');
   ui.hint.textContent = HINT_DEFAULT;
@@ -927,14 +912,10 @@ function tapVehicle(id) {
   const normal = isPathClear(v, G.occ, cols, rows);
   let free = normal;
   v.jump = false;
-  const only = (keep) => new Map([...G.occ].filter(([, who]) => keep(who)));
   if (!normal && v.special === 'police') {
-    // la polizia salta le auto, ma non gli ostacoli fissi
-    free = isPathClear(v, only((who) => who === OBSTACLE_ID), cols, rows);
-    v.jump = free;
-  } else if (!normal && v.special === 'plow') {
-    // la ruspa non può passare sopra ai veicoli, però spazza via gli ostacoli
-    free = isPathClear(v, only((who) => who !== OBSTACLE_ID), cols, rows);
+    // la polizia salta le auto che le sbarrano la strada
+    free = true;
+    v.jump = true;
   }
   if (!free || slotIndex < 0) {
     v.shake = 0.35;
@@ -946,15 +927,6 @@ function tapVehicle(id) {
   sfx.tap();
   ui.hint.classList.remove('show');
   for (const [x, y] of vehicleCells(v)) G.occ.delete(x + ',' + y);
-  if (v.special === 'plow') {
-    // gli ostacoli sul percorso saltano in aria al passaggio della ruspa
-    pathCells(v, cols, rows).forEach(([x, y], i) => {
-      const o = G.obstacles.find((q) => !q.dead && q.killAt === undefined && q.x === x && q.y === y);
-      if (!o) return;
-      G.occ.delete(x + ',' + y);
-      o.killAt = G.time + 0.3 + i * 0.09;
-    });
-  }
   if (v.special === 'police') sfx.siren();
   v.slot = slotIndex;
   v.seq = G.seqCounter++;
@@ -1077,24 +1049,6 @@ function update(dt) {
   const flash = Math.floor(G.time * 5) % 2;
   VMAT.sirenR.emissiveIntensity = flash ? 0.1 : 1.2;
   VMAT.sirenB.emissiveIntensity = flash ? 1.2 : 0.1;
-
-  // ostacoli travolti dalla ruspa: esplodono in una nuvola di polvere
-  for (const o of G.obstacles) {
-    if (o.killAt !== undefined && !o.dead && G.time >= o.killAt) {
-      o.dead = true;
-      o.t = 0;
-      spawnDust(o.mesh.position.x, o.mesh.position.z, 8, 1.6, 0xffc27a);
-      sfx.smash();
-    }
-    if (o.dead && o.mesh.visible) {
-      o.t += dt;
-      o.mesh.position.y = Math.max(0, 2.6 * o.t - 7 * o.t * o.t) + 0.0;
-      o.mesh.rotation.y += dt * 14;
-      o.mesh.rotation.z = o.t * 5;
-      o.mesh.scale.setScalar(Math.max(0.01, CELL * (1 - o.t / 0.5)));
-      if (o.t > 0.5) o.mesh.visible = false;
-    }
-  }
 
   // anello del suggerimento
   const hv = G.hintT > 0 ? G.vehicles[G.hintId] : null;
@@ -1484,9 +1438,7 @@ function currentState() {
   return { parked, grid };
 }
 
-const aliveObstacles = () => G.obstacles.filter((o) => !o.dead && o.killAt === undefined);
-
-// stato reale della partita nel formato del risolutore (src/solver.js): griglia, ostacoli, anello, rami e slot
+// stato reale della partita nel formato del risolutore (src/solver.js): griglia, anello, rami e slot
 function liveState() {
   const { parked, grid } = currentState();
   const people = G.belt.remaining().filter((p) => !p.doomed);
@@ -1494,7 +1446,6 @@ function liveState() {
     cols: G.level.cols,
     rows: G.level.rows,
     vehicles: grid.map((v) => ({ id: v.id, type: v.type, len: v.len, cap: v.cap, color: v.color, wild: !!v.wild, special: v.special, x: v.x, y: v.y, horiz: v.horiz, dir: v.dir })),
-    obstacles: aliveObstacles().map((o) => ({ x: o.x, y: o.y })),
     ring: people.filter((p) => p.where === 'ring').map((p) => p.color),
     queue: people.filter((p) => p.where !== 'ring').map((p) => p.color),
     parked: parked.map((v) => ({ color: v.wild ? WILD : v.color, wild: !!v.wild, left: Math.max(0, v.cap - v.reserved) })).filter((e) => e.left > 0),
@@ -1518,8 +1469,7 @@ function useHint() {
   const why = explainMove(st, r.first);
   const nm = (c) => (COLORS[c] ? COLORS[c].name : '');
   let msg;
-  if (why.plow) msg = 'La ruspa spazza via gli ostacoli e apre la strada';
-  else if (why.imm > 0) msg = why.full ? 'Si riempie subito: ' + why.imm + (why.imm === 1 ? ' passeggero sale' : ' passeggeri salgono') : 'Carica subito ' + why.imm + (why.imm === 1 ? ' passeggero' : ' passeggeri');
+  if (why.imm > 0) msg = why.full ? 'Si riempie subito: ' + why.imm + (why.imm === 1 ? ' passeggero sale' : ' passeggeri salgono') : 'Carica subito ' + why.imm + (why.imm === 1 ? ' passeggero' : ' passeggeri');
   else {
     const best = why.unlocks.filter((u) => !u.wild).sort((a, b) => b.onRing - a.onRing)[0];
     if (best && best.onRing > 0) msg = 'Muovilo: libera il veicolo ' + nm(best.color) + ' (' + best.onRing + (best.onRing === 1 ? ' passeggero già sull\'anello)' : ' passeggeri già sull\'anello)');
@@ -1548,11 +1498,11 @@ function useShuffle() {
   const slots = Math.max(parkedInit.length + 1, active - 1);
   let nb = null;
   for (let attempt = 0; attempt < 12 && !nb; attempt++) {
-    const order = computeRemovalOrder(grid, G.level.cols, G.level.rows, rnd, aliveObstacles());
+    const order = computeRemovalOrder(grid, G.level.cols, G.level.rows, rnd);
     if (!order) return false;
     const total = parkedInit.reduce((t, e) => t + e.left, 0) + order.reduce((t, v) => t + v.cap, 0);
     if (total !== G.belt.count()) return false;
-    nb = designRingBelt(order, G.level.cols, G.level.rows, aliveObstacles(), Math.min(active, slots), rnd, { parked: parkedInit, ringStart: st.ring.length, trap: 0, reserve: 8 });
+    nb = designRingBelt(order, G.level.cols, G.level.rows, Math.min(active, slots), rnd, { parked: parkedInit, ringStart: st.ring.length, trap: 0, reserve: 8 });
   }
   if (!nb) return false;
   G.belt.recolor(nb);
@@ -1576,7 +1526,7 @@ function useArrange() {
   const colors = G.belt.remaining().map((p) => p.color);
   let res = null, fallback = null;
   for (let attempt = 0; attempt < 8 && !res; attempt++) {
-    const cand = rearrange(grid, G.level.cols, G.level.rows, colors, pr, Math.random, aliveObstacles());
+    const cand = rearrange(grid, G.level.cols, G.level.rows, colors, pr, Math.random);
     if (!cand) continue;
     const by = new Map(cand.map((r) => [r.id, r]));
     const st = { ...base, vehicles: base.vehicles.map((v) => ({ ...v, ...by.get(v.id) })) };
@@ -1608,7 +1558,7 @@ function useArrange() {
     v.shake = 0;
     v.mesh.userData.arrow.material = arrowMat;
   }
-  G.occ = buildOccupancy(G.vehicles.filter((v) => v.state === 'grid'), aliveObstacles());
+  G.occ = buildOccupancy(G.vehicles.filter((v) => v.state === 'grid'));
   G.hintT = 0;
   G.arrangeT = 0.95;
   sfx.arrange();

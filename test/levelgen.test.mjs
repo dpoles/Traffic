@@ -19,30 +19,18 @@ for (let n = 1; n <= 60; n++) {
   }
   // l'ordine di progetto è realmente eseguibile sulla griglia
   const remaining = new Map(lvl.vehicles.map((v) => [v.id, v]));
-  // gli ostacoli non stanno sotto i veicoli; l'ordine di progetto è eseguibile con le regole del gioco:
-  // la ruspa passa sopra agli ostacoli (spazzandoli via) ma non sopra ai veicoli
-  const vcells = new Set();
-  for (const v of lvl.vehicles) for (const [x, y] of vehicleCells(v)) vcells.add(x + ',' + y);
-  for (const o of lvl.obstacles) assert.ok(!vcells.has(o.x + ',' + o.y), `L${n}: ostacolo sotto un veicolo`);
-  let obs = lvl.obstacles.slice();
+  // l'ordine di progetto è eseguibile con le regole del gioco (la polizia salta il traffico, gli altri no)
   for (const id of lvl.order) {
     const v = remaining.get(id);
-    const occ = buildOccupancy([...remaining.values()], obs);
-    const vOcc = buildOccupancy([...remaining.values()]);
-    assert.ok(isPathClear(v, v.special === 'plow' ? vOcc : occ, lvl.cols, lvl.rows), `L${n}: ordine non valido`);
-    if (v.special === 'plow') {
-      const gone = new Set(pathCells(v, lvl.cols, lvl.rows).map(([x, y]) => x + ',' + y));
-      assert.ok(obs.some((o) => gone.has(o.x + ',' + o.y)), `L${n}: la ruspa non incontra ostacoli`);
-      obs = obs.filter((o) => !gone.has(o.x + ',' + o.y));
-    }
+    assert.ok(isPathClear(v, buildOccupancy([...remaining.values()]), lvl.cols, lvl.rows), `L${n}: ordine non valido`);
     remaining.delete(id);
   }
   // il piano di progetto vince con le regole reali (anello da 90 posti rifornito dai rami, 5 slot)
   assert.ok(playPlan(lvl), `L${n}: il piano di progetto non vince nel modello reale`);
   // quanti veicoli sono liberi subito (indicatore di difficoltà)
-  const occ = buildOccupancy(lvl.vehicles, lvl.obstacles);
+  const occ = buildOccupancy(lvl.vehicles);
   const free = lvl.vehicles.filter((v) => isPathClear(v, occ, lvl.cols, lvl.rows)).length;
-  if (n <= 12 || n % 10 === 0) console.log(`L${n}: ${lvl.cols}x${lvl.rows} veicoli ${lvl.vehicles.length}/${lvl.targetVehicles} ostacoli ${lvl.obstacles.length} liberi ${free} passeggeri ${lvl.belt.length}`);
+  if (n <= 12 || n % 10 === 0) console.log(`L${n}: ${lvl.cols}x${lvl.rows} veicoli ${lvl.vehicles.length}/${lvl.targetVehicles} liberi ${free} passeggeri ${lvl.belt.length}`);
   totalPass++;
 }
 const wildLevels = [];
@@ -52,42 +40,38 @@ assert.equal(Math.min(...wildLevels) >= 8, true, 'i jolly iniziano dal livello 8
 const types = new Set();
 for (let n = 1; n <= 60; n++) generateLevel(n).vehicles.forEach((v) => types.add(v.type));
 assert.deepEqual([...types].sort(), ['car', 'coach', 'truck', 'van']);
-// ostacoli e veicoli speciali: compaiono dai livelli previsti e solo su veicoli adatti
-let obsLevels = 0, policeLevels = 0, plowLevels = 0;
+// veicoli speciali: compaiono dai livelli previsti e solo su veicoli adatti
+let policeLevels = 0;
 for (let n = 1; n <= 60; n++) {
   const lvl = generateLevel(n);
-  if (n < 5) assert.equal(lvl.obstacles.length, 0, `L${n}: ostacoli troppo presto`);
-  if (lvl.obstacles.length) obsLevels++;
+  assert.equal(lvl.obstacles, undefined, `L${n}: gli ostacoli non esistono più`);
   if (lvl.vehicles.some((v) => v.special === 'police')) policeLevels++;
-  if (lvl.vehicles.some((v) => v.special === 'plow')) { plowLevels++; assert.ok(lvl.gated >= 1, `L${n}: la ruspa non libera nessun veicolo`); }
   for (const v of lvl.vehicles) {
-    if (v.special === 'police') assert.equal(v.type, 'car'); 
-    if (v.special === 'plow') assert.equal(v.type, 'van');
+    if (v.special === 'police') assert.equal(v.type, 'car');
+    assert.ok(v.special === undefined || v.special === 'police', `L${n}: veicolo speciale sconosciuto`);
     if (v.special) assert.ok(!v.wild, `L${n}: speciale e jolly insieme`);
   }
 }
-assert.ok(obsLevels > 40 && policeLevels > 40 && plowLevels > 40, `speciali/ostacoli rari: ${obsLevels}/${policeLevels}/${plowLevels}`);
-console.log(`OK: ostacoli in ${obsLevels} livelli, polizia in ${policeLevels}, ruspa in ${plowLevels}`);
-console.log(`OK: ${totalPass} livelli verificati (jolly in ${wildLevels.length} livelli)`);
+assert.ok(policeLevels > 40, `polizia rara: ${policeLevels}`);
+console.log(`OK: polizia in ${policeLevels} livelli`);
+
 
 // ---- Booster: Mescola (designRingBelt da stato parziale) e Disporre (rearrange), suggerimento (solve) ----
 import { designRingBelt, computeRemovalOrder, rearrange, mulberry32, WILD } from '../src/levelgen.js';
 
 // stato di solver (src/solver.js) a partire dal modello dell'anello
-const toSolverState = (lvl, s, left, obs) => {
+const toSolverState = (lvl, s, left) => {
   const ring = [];
   for (const c in s.ring) for (let k = 0; k < s.ring[c]; k++) ring.push(+c);
-  return { cols: lvl.cols, rows: lvl.rows, vehicles: left, obstacles: obs, ring, queue: s.belt.slice(s.next), parked: s.parked.map((e) => ({ color: e.color, wild: e.wild, left: e.left })), slots: s.slots };
+  return { cols: lvl.cols, rows: lvl.rows, vehicles: left, ring, queue: s.belt.slice(s.next), parked: s.parked.map((e) => ({ color: e.color, wild: e.wild, left: e.left })), slots: s.slots };
 };
 // gioca una sequenza di id dal modello e dice se vince
-const replay = (lvl, line, s0, left0, obs0) => {
+const replay = (lvl, line, s0, left0) => {
   const s = s0, left = left0.slice();
-  let obs = obs0.slice();
   for (const id of line) {
-    const v = freeVehicles(left, obs, lvl.cols, lvl.rows).find((q) => q.id === id);
+    const v = freeVehicles(left, lvl.cols, lvl.rows).find((q) => q.id === id);
     if (!v) return false;
     left.splice(left.indexOf(v), 1);
-    if (v.special === 'plow') { const gone = new Set(pathCells(v, lvl.cols, lvl.rows).map(([x, y]) => x + ',' + y)); obs = obs.filter((o) => !gone.has(o.x + ',' + o.y)); }
     if (s.parked.length >= s.slots) return false;
     parkVehicle(s, v);
     settle(s);
@@ -110,12 +94,6 @@ for (let n = 1; n <= 40; n++) {
     parkVehicle(s, v);
     settle(s);
   }
-  // (nei livelli con la ruspa il piano può spazzare ostacoli: si tolgono quelli sul suo percorso)
-  let obs = lvl.obstacles.slice();
-  for (let i = 0; i < k; i++) {
-    const v = lvl.vehicles[lvl.order[i]];
-    if (v.special === 'plow') { const gone = new Set(pathCells(v, lvl.cols, lvl.rows).map(([x, y]) => x + ',' + y)); obs = obs.filter((o) => !gone.has(o.x + ',' + o.y)); }
-  }
   const grid = left;
   const parkedInit = s.parked.map((e) => ({ color: e.color, wild: e.wild, left: e.left }));
   const restCount = s.ringTotal + (s.belt.length - s.next);
@@ -123,22 +101,22 @@ for (let n = 1; n <= 40; n++) {
   assert.equal(restCount, remainingSeats, `L${n}: conteggio passeggeri residui`);
 
   // suggerimento: dallo stato attuale esiste una sequenza vincente, e la prima mossa della sequenza è davvero libera
-  const st0 = toSolverState(lvl, s, grid, obs);
+  const st0 = toSolverState(lvl, s, grid);
   const sol = solve(st0, { ms: 500 });
   assert.equal(sol.status, 'win', `L${n}: il risolutore non trova la vittoria`);
-  assert.ok(freeVehicles(grid, obs, lvl.cols, lvl.rows).some((v) => v.id === sol.first), `L${n}: suggerimento non libero`);
+  assert.ok(freeVehicles(grid, lvl.cols, lvl.rows).some((v) => v.id === sol.first), `L${n}: suggerimento non libero`);
   const s1 = makeRingState(lvl); settle(s1);
-  { let l1 = lvl.vehicles.slice(), o1 = lvl.obstacles.slice(); const lineAll = [...lvl.order.slice(0, k), ...sol.line]; assert.ok(replay(lvl, lineAll, s1, l1, o1), `L${n}: la sequenza del risolutore non vince`); }
+  { let l1 = lvl.vehicles.slice(); const lineAll = [...lvl.order.slice(0, k), ...sol.line]; assert.ok(replay(lvl, lineAll, s1, l1), `L${n}: la sequenza del risolutore non vince`); }
   hintChecks++;
 
   // Mescola: nuovo nastro garantito risolvibile con l'ordine di uscita calcolato, a partire dall'anello attuale
-  const order = computeRemovalOrder(grid, lvl.cols, lvl.rows, rnd, obs);
+  const order = computeRemovalOrder(grid, lvl.cols, lvl.rows, rnd);
   assert.ok(order, `L${n}: ordine di uscita per i veicoli residui`);
   const slots = Math.max(parkedInit.length + 1, SLOT_COUNT - 1);
   let nb = null;
   for (let t = 0; t < 12 && !nb; t++) {
-    const o = computeRemovalOrder(grid, lvl.cols, lvl.rows, rnd, obs);
-    nb = designRingBelt(o, lvl.cols, lvl.rows, obs, slots, rnd, { parked: parkedInit, ringStart: s.ringTotal, trap: 0, reserve: 8 });
+    const o = computeRemovalOrder(grid, lvl.cols, lvl.rows, rnd);
+    nb = designRingBelt(o, lvl.cols, lvl.rows, slots, rnd, { parked: parkedInit, ringStart: s.ringTotal, trap: 0, reserve: 8 });
   }
   assert.ok(nb, `L${n}: Mescola non trova un nastro`);
   assert.equal(nb.length, restCount, `L${n}: Mescola cambia il numero di passeggeri`);
@@ -155,14 +133,14 @@ for (let n = 1; n <= 40; n++) {
     for (const v of grid) if (!v.wild) need[v.color] = (need[v.color] || 0) + v.cap;
     const s2 = { belt: nb, next: s.ringTotal, ring, ringTotal: rt, avail, need, parked: parkedInit.map((e) => ({ ...e })), slots: SLOT_COUNT };
     settle(s2);
-    const st2 = toSolverState(lvl, s2, grid, obs);
+    const st2 = toSolverState(lvl, s2, grid);
     assert.equal(solve(st2, { ms: 500 }).status, 'win', `L${n}: dopo Mescola non si vince`);
   }
 
   // Disporre: configurazione valida, stessi veicoli, ordine esistente
   const pr = {};
   parkedInit.forEach((e) => { if (!e.wild) pr[e.color] = (pr[e.color] || 0) + e.left; });
-  const res = rearrange(grid, lvl.cols, lvl.rows, restColors, pr, rnd, obs);
+  const res = rearrange(grid, lvl.cols, lvl.rows, restColors, pr, rnd);
   assert.ok(res, `L${n}: Disporre non trova una disposizione`);
   const moved = grid.map((v) => ({ ...v, ...res.find((r) => r.id === v.id) }));
   const seen = new Set();
@@ -170,7 +148,7 @@ for (let n = 1; n <= 40; n++) {
     assert.ok(x >= 0 && y >= 0 && x < lvl.cols && y < lvl.rows, `L${n}: Disporre fuori griglia`);
     assert.ok(!seen.has(x + ',' + y), `L${n}: Disporre sovrappone`); seen.add(x + ',' + y);
   }
-  assert.ok(computeRemovalOrder(moved, lvl.cols, lvl.rows, rnd, obs), `L${n}: Disporre senza ordine di uscita`);
+  assert.ok(computeRemovalOrder(moved, lvl.cols, lvl.rows, rnd), `L${n}: Disporre senza ordine di uscita`);
   boosterChecks++;
 }
 console.log(`OK: booster verificati su ${boosterChecks} livelli, suggerimenti su ${hintChecks}`);
@@ -183,22 +161,21 @@ console.log(`OK: booster verificati su ${boosterChecks} livelli, suggerimenti su
     const rnd = mulberry32(n + 1);
     for (let trial = 0; trial < 10; trial++) {
       const s = makeRingState(lvl); settle(s);
-      let left = lvl.vehicles.slice(), obs = lvl.obstacles.slice();
+      let left = lvl.vehicles.slice();
       for (let j = 0, m = 2 + Math.floor(rnd() * 7); j < m && left.length && s.parked.length < s.slots; j++) {
-        const free = freeVehicles(left, obs, lvl.cols, lvl.rows);
+        const free = freeVehicles(left, lvl.cols, lvl.rows);
         if (!free.length) break;
         const v = free[Math.floor(rnd() * free.length)];
         left = left.filter((q) => q !== v);
-        if (v.special === 'plow') { const gone = new Set(pathCells(v, lvl.cols, lvl.rows).map(([x, y]) => x + ',' + y)); obs = obs.filter((o) => !gone.has(o.x + ',' + o.y)); }
-        parkVehicle(s, v); settle(s);
+            parkVehicle(s, v); settle(s);
       }
       if (!left.length) continue;
-      const r = solve(toSolverState(lvl, s, left, obs), { ms: 400 });
+      const r = solve(toSolverState(lvl, s, left), { ms: 400 });
       assert.notEqual(r.status, 'unknown', `L${n}: risolutore senza risposta`);
       if (r.status === 'win') {
         win++;
         // la sequenza trovata, giocata dallo stato attuale, vince davvero
-        assert.ok(replay(lvl, r.line, s, left, obs), `L${n}: sequenza del risolutore non vince da uno stato intermedio`);
+        assert.ok(replay(lvl, r.line, s, left), `L${n}: sequenza del risolutore non vince da uno stato intermedio`);
       } else lost++;
     }
   }

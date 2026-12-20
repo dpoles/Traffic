@@ -3,7 +3,7 @@
 // (prima il sinistro, poi il destro: in pratica il resto del nastro in ordine) riempiono i vuoti.
 // Un passeggero dell'anello sale su un veicolo parcheggiato del suo colore (il parcheggiato da più tempo con posti liberi);
 // i jolly prendono solo gli "extra" (vedi tryBoard in main.js). Si perde se gli slot sono pieni e non sale più nessuno.
-import { freeVehicles, pathCells, SLOT_COUNT, WILD } from './levelgen.js';
+import { freeVehicles, SLOT_COUNT, WILD } from './levelgen.js';
 import { RING_CAP, settle } from './ringmodel.js';
 export { RING_CAP, settle };
 
@@ -35,11 +35,10 @@ function immediate(s, v) {
 export function playLevel(lvl, policy, rnd, noise = 0) {
   const s = makeRingState(lvl);
   const left = lvl.vehicles.slice();
-  let obs = lvl.obstacles.slice();
   settle(s);
   while (left.length) {
     if (s.parked.length >= s.slots) return false; // slot pieni e nessuno può salire: sconfitta
-    const free = freeVehicles(left, obs, lvl.cols, lvl.rows);
+    const free = freeVehicles(left, lvl.cols, lvl.rows);
     if (!free.length) return false;
     let pick;
     if (policy === 'random') pick = free[Math.floor(rnd() * free.length)];
@@ -49,7 +48,7 @@ export function playLevel(lvl, policy, rnd, noise = 0) {
       let bs = -Infinity;
       for (const v of free) {
         const rest = left.filter((u) => u !== v);
-        const after = freeVehicles(rest, v.special === 'plow' ? obs.filter((o) => !pathCells(v, lvl.cols, lvl.rows).some(([x, y]) => x === o.x && y === o.y)) : obs, lvl.cols, lvl.rows);
+        const after = freeVehicles(rest, lvl.cols, lvl.rows);
         let gain = 0;
         for (const u of after) if (!cur.has(u) && !u.wild) gain += Math.min(u.cap, s.ring[u.color] || 0);
         const k = immediate(s, v) + gain + rnd() * noise + (v.wild ? 0.5 : 0);
@@ -63,10 +62,6 @@ export function playLevel(lvl, policy, rnd, noise = 0) {
       }
     }
     left.splice(left.indexOf(pick), 1);
-    if (pick.special === 'plow') {
-      const gone = new Set(pathCells(pick, lvl.cols, lvl.rows).map(([x, y]) => x + ',' + y));
-      obs = obs.filter((o) => !gone.has(o.x + ',' + o.y));
-    }
     parkVehicle(s, pick);
     settle(s);
   }

@@ -22,10 +22,9 @@ export const M = {
   tail: new THREE.MeshStandardMaterial({ color: 0xff3b3b, emissive: 0xb01212, emissiveIntensity: 0.6 }),
   amber: new THREE.MeshStandardMaterial({ color: 0xffa31a, emissive: 0xff8a00, emissiveIntensity: 0.8 }),
   plate: std(0xfdfdf2, { roughness: 0.5 }),
-  // lampeggianti della polizia (l'intensità si anima in main.js) e lama gialla della ruspa
+  // lampeggianti della polizia (l'intensità si anima in main.js)
   sirenR: new THREE.MeshStandardMaterial({ color: 0xff2a3a, emissive: 0xff1020, emissiveIntensity: 1 }),
   sirenB: new THREE.MeshStandardMaterial({ color: 0x2f6bff, emissive: 0x1a50ff, emissiveIntensity: 0.2 }),
-  plowY: std(0xffc21a, { roughness: 0.4 }),
   gold: new THREE.MeshBasicMaterial({ color: 0xffc933 }),
 };
 
@@ -194,7 +193,7 @@ function car(P, body, L, W, variant, mats, wild, special) {
   return topY;
 }
 
-function van(P, body, L, W, mats, wild, special) {
+function van(P, body, L, W, mats, wild) {
   P.box(L * 0.97, 0.12, W * 0.86, 0.04, M.trim, 0, 0.2, 0);
   P.box(0.7 * L, 0.9, W, 0.14, body, -0.15 * L, 0.6, 0); // vano di carico + abitacolo
   P.box(0.32 * L, 0.46, W * 0.97, 0.12, body, 0.34 * L, 0.37, 0); // cofano
@@ -220,13 +219,6 @@ function van(P, body, L, W, mats, wild, special) {
   for (const z of [-1, 1]) P.box(0.02, 0.05, 0.05, 0.01, M.chrome, -L / 2 - 0.012, 0.6, z * 0.07);
   P.cyl(0.028, 0.028, 0.1, M.chrome, -L / 2 - 0.04, 0.14, 0.3, 0, 0, Math.PI / 2, 8);
   P.box(0.26, 0.05, 0.3, 0.02, M.white, 0.0 * L, 1.07, 0);
-  if (special === 'plow') {
-    // ruspa spazzaneve: lama gialla con righe nere, bracci idraulici, lampeggiante ambra sul tetto
-    P.box(0.3, 0.46, W * 1.2, 0.07, M.plowY, L / 2 + 0.14, 0.36, 0, 0.22);
-    for (let i = -2; i <= 2; i++) P.box(0.1, 0.46, 0.09, 0.005, M.dark, L / 2 + 0.2, 0.37, i * 0.22, 0.22); // strisce nere di avvertimento
-    for (const z of [-0.28, 0.28]) P.cyl(0.04, 0.04, 0.3, M.chrome, L / 2 - 0.05, 0.3, z, 0, 0, Math.PI / 2, 8);
-    P.cyl(0.07, 0.09, 0.1, M.amber, 0.16 * L, 1.1, 0, 0, 0, 0, 12);
-  }
   if (!wild) for (const z of [-1, 1]) {
     P.cyl(0.13, 0.13, 0.012, M.gold, -0.28 * L, 0.78, z * (W / 2 + 0.008), Math.PI / 2, 0, 0, 20);
     P.box(0.012, 0.1, 0.012, 0.004, M.dark, -0.28 * L, 0.78, z * (W / 2 + 0.018));
@@ -318,7 +310,7 @@ export function buildVehicleBody(v, mats) {
   let topY;
   switch (v.type) {
     case 'moto': topY = moto(P, body, L); break;
-    case 'van': topY = van(P, body, L, W, mats, v.wild, v.special); break;
+    case 'van': topY = van(P, body, L, W, mats, v.wild); break;
     case 'coach': topY = coach(P, body, L, W, mats, v.wild); break;
     case 'truck': topY = truck(P, body, L, W, mats, v.wild); break;
     default: topY = car(P, body, L, W, v.id % 3, mats, v.wild, v.special);
