@@ -91,6 +91,46 @@
   .shop-row .nm small { display: block; font-size: 12px; font-weight: 700; color: #777; }
   .shop-row button { padding: 8px 12px; font-size: 16px; border-radius: 12px; min-width: 76px; background: linear-gradient(#ffd21f, #e08a00); color: #3a2200; box-shadow: 0 4px 0 #8a5200; }
   .shop-row button:disabled { background: linear-gradient(#b7bccb, #8f95a8); box-shadow: 0 4px 0 #6c7288; color: #eef; cursor: default; }
+  /* premi giornalieri e missioni */
+  #mis { position: relative; }
+  #mis .dot { display: none; position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 10px; background: #22c55e; border: 2px solid #fff; color: #fff; font: 900 12px/16px "Trebuchet MS", system-ui, sans-serif; font-style: normal; text-align: center; box-shadow: 0 2px 0 rgba(0,0,0,.25); animation: dotpulse 1.4s ease-in-out infinite; }
+  #mis.has .dot { display: block; }
+  @keyframes dotpulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
+  #daily { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(30,20,60,.6); z-index: 7; }
+  #daily.show { display: flex; }
+  #daily .card { width: 94%; max-height: 92%; overflow-y: auto; padding: 14px 12px 14px; }
+  #daily h2 { margin-bottom: 4px; }
+  .dl-sec { display: flex; justify-content: space-between; align-items: baseline; margin: 10px 2px 6px; font-size: 15px; font-weight: 900; color: #5b21b6; text-align: left; }
+  .dl-sec small { font-size: 11px; font-weight: 700; color: #888; }
+  #dl-days { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .dc { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 5px 2px 4px; min-height: 74px; border-radius: 12px; background: #f3effa; color: #333; font-weight: 900; }
+  .dc.big { grid-column: span 2; background: linear-gradient(#fff3c4, #ffd86b); }
+  .dc .dn { font-size: 10px; font-weight: 800; color: #777; }
+  .dc .di { font-size: 24px; line-height: 30px; display: flex; align-items: center; justify-content: center; gap: 2px; }
+  .dc .dv { font-size: 13px; }
+  .dc .ck { position: absolute; top: 3px; right: 5px; color: #16a34a; font-size: 16px; }
+  .dc.done { opacity: .55; }
+  .dc.today { outline: 3px solid #ffb300; animation: dotpulse 1.4s ease-in-out infinite; opacity: 1; }
+  .ico3d.mini { width: 30px; height: 30px; margin: -2px 0; }
+  .ms-row .ico3d.mini { display: inline-block; width: 24px; height: 24px; margin: -4px 1px; vertical-align: middle; }
+  .dc.big .dv { font-size: 12px; }
+  #dl-claim { margin: 10px auto 0; display: block; }
+  #dl-claim:disabled, .ms-row button:disabled { background: linear-gradient(#b7bccb, #8f95a8); box-shadow: 0 4px 0 #6c7288; color: #eef; cursor: default; }
+  #dl-msg { min-height: 20px; margin-top: 6px; font-size: 14px; font-weight: 800; color: #16a34a; }
+  .ms-row { display: flex; align-items: center; gap: 8px; text-align: left; padding: 8px 10px; margin-bottom: 6px; border-radius: 14px; background: #f3effa; color: #333; }
+  .ms-row .mt { flex: 1; min-width: 0; font-size: 14px; font-weight: 900; line-height: 1.2; }
+  .ms-row .mt small { display: block; font-size: 12px; font-weight: 800; color: #b06a00; margin-top: 2px; }
+  .ms-row .bar { height: 8px; margin-top: 4px; border-radius: 4px; background: #d9d2ea; overflow: hidden; }
+  .ms-row .bar i { display: block; height: 100%; background: linear-gradient(#4ade80, #16a34a); border-radius: 4px; }
+  .ms-row.fin .mt { opacity: .6; }
+  .ms-row button { padding: 8px 10px; font-size: 15px; border-radius: 12px; min-width: 74px; background: linear-gradient(#4ade80, #16a34a); box-shadow: 0 4px 0 #0e7a37; color: #fff; border: none; font-weight: 800; cursor: pointer; }
+  .ms-row.chest { background: linear-gradient(#fff3c4, #ffe28a); }
+  .rock .dc, .rock .ms-row { background: #2a2736; color: #ddd; }
+  .rock .dc.big, .rock .ms-row.chest { background: linear-gradient(#5a4a14, #3a2d08); }
+  .rock .dc .dn { color: #9a98aa; }
+  .rock .dl-sec { color: #ffd21f; }
+  .rock .ms-row .bar { background: #3d3a4c; }
+  .rock .ms-row .mt small { color: #ffd21f; }
   .boost.empty .count { background: #ff9d00; font-size: 15px; line-height: 17px; }
   .boost.empty { opacity: .92; }
   .rock .chip2 { background: rgba(20,18,30,.85); border: 1px solid #e0192f; }
@@ -151,6 +191,7 @@
   <div id="side">
     <button class="btn sm" id="snd" aria-label="Suono">🔊</button>
     <button class="btn sm" id="thm" aria-label="Tema">🎸</button>
+    <button class="btn sm" id="mis" aria-label="Premi e missioni">🎁<i class="dot" id="mis-dot">1</i></button>
   </div>
   <div id="hint">Tocca un veicolo: se la strada è libera parte nella direzione della freccia e carica i passeggeri del suo colore.</div>
   <div id="aim"><div class="aim-t">Scegli il colore da eliminare</div><div id="aim-chips"></div></div>
@@ -163,6 +204,16 @@
   </div>
   <div id="levels"><div class="card"><h2>Livelli</h2><div id="lv-tot"></div><div id="lv-grid"></div><button class="alt" id="lv-close">Chiudi</button></div></div>
   <div id="shop"><div class="card"><h2>Negozio bonus</h2><div id="shop-coins"></div><div id="shop-rows"></div><button class="alt" id="shop-close">Chiudi</button></div></div>
+  <div id="daily"><div class="card">
+    <h2>Premi e missioni</h2>
+    <div class="dl-sec"><span>Premio giornaliero</span><small id="dl-streak"></small></div>
+    <div id="dl-days"></div>
+    <button id="dl-claim">Ritira</button>
+    <div id="dl-msg"></div>
+    <div class="dl-sec"><span>Missioni di oggi</span><small id="ms-timer"></small></div>
+    <div id="ms-rows"></div>
+    <button class="alt" id="daily-close">Chiudi</button>
+  </div></div>
   <div id="overlay"><div class="card"><h2 id="ov-title"></h2><p id="ov-text"></p><div id="ov-extra"></div><button id="ov-btn"></button></div></div>
   <canvas id="confetti"></canvas>
 </div>

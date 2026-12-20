@@ -12,7 +12,7 @@ Prototipo 3D (HTML + three.js) di un puzzle in stile "parking jam" con passegger
 - Quando un passeggero sale resta un **vuoto** che viaggia con l'anello: il **primo ramo che il vuoto incontra** (prima il sinistro, poi il destro) lo riempie col suo prossimo passeggero.
 - **Vinci** quando tutti i passeggeri sono a bordo. **Perdi** quando tutti gli slot sono occupati e sull'anello non c'è nessun passeggero che possa salire sui veicoli parcheggiati (e i rami non hanno più modo di rifornirlo).
 
-La scala segue il gioco originale: griglia fino a 9×9 con veicoli grandi che occupano tutta la larghezza, passeggeri grandi e fitti (anello a 3 colonne, rami da 3 colonne che escono dallo schermo). I passeggeri sono disegnati con una sola `InstancedMesh`, quindi la folla costa pochissimo.
+La scala segue il gioco originale: griglia che occupa tutta la larghezza (5×6 all'inizio, fino a 11×11 ai livelli alti: le celle si rimpiccioliscono un poco), passeggeri grandi e fitti (anello a 3 colonne, rami da 3 colonne che escono dallo schermo). I passeggeri sono disegnati con una sola `InstancedMesh`, quindi la folla costa pochissimo.
 
 ## Booster (si accumulano nell'inventario, vedi «Punteggio, monete e negozio»)
 
@@ -31,12 +31,13 @@ Apri `index.html` nel browser (file singolo, nessun server). Parametro utile: `?
 ```
 npm install
 npm run build   # genera index.html da src/
-npm test        # verifica che ogni livello generato sia risolvibile
+npm test        # missioni/premi giornalieri + ogni livello generato è risolvibile, difficoltà misurata
 ```
 
 - `src/levelgen.js` – logica pura: veicoli, griglia, generazione dei livelli. I livelli sono **sempre risolvibili**: la griglia è costruita al contrario (ogni veicolo inserito ha la via libera rispetto a quelli già presenti) e il nastro (`designRingBelt`) è generato simulando la soluzione di progetto con le regole reali dell'anello.
 - `src/ringmodel.js`, `src/ringsim.js` – modello astratto (senza animazioni) del gioco reale: anello da 90 posti rifornito dai rami, slot, jolly. Servono a verificare i livelli, a stimarne la durata e a **misurarne la difficoltà** con giocatori simulati (a caso, d'istinto, ragionato).
 - `src/solver.js` – risolutore: dallo stato reale della partita cerca una sequenza di mosse che vince. Alimenta **Aiuto**, la verifica di **Disporre** e i test.
+- `src/missions.js` – premio giornaliero (serie di 7 giorni) e missioni del giorno: modulo puro, testato da `test/missions.test.mjs`.
 - `src/confetti.js` – festa di coriandoli a fine livello (canvas 2D a tutto schermo).
 - `src/belt.js` – anello rotante, rami di alimentazione, vuoti, imbarco al cancello.
 - `src/main.js` – scena 3D, animazioni, input, regole di imbarco, vittoria/sconfitta.
@@ -44,13 +45,14 @@ npm test        # verifica che ogni livello generato sia risolvibile
 
 ## Da fare
 
-Slot extra sbloccabili con monete/pubblicità, ricompense per ottenere più booster, meta-gioco.
+Slot extra sbloccabili con monete/pubblicità, nuovi veicoli speciali (ambulanza, taxi, autopompa), classifica.
 
 ## Livelli e difficoltà
 
 - I livelli sono illimitati e si scelgono toccando il titolo "Livello N" (sbloccati man mano; ogni 5 livelli ce n'è uno "duro", segnato con 🔥).
-- La difficoltà cresce a lungo ed è **misurata, non solo dichiarata**: griglia fino a 9×9, 3→9 colori, capienze maggiori, catene di veicoli bloccati sempre più profonde (pochi veicoli liberi all'inizio) e, soprattutto, un anello che si riempie dei colori dei veicoli ancora bloccati. Chi tocca il veicolo che carica più passeggeri vince quasi sempre nei livelli bassi e raramente in quelli alti, mentre chi ragiona sulle dipendenze (e sui colori già sull'anello) ce la fa: ai livelli Molto difficile ed Estremo bisogna trovare la sequenza giusta, perché i veicoli subito liberi non hanno quasi passeggeri sull'anello e quelli giusti vanno sbloccati prima, senza riempire tutti gli slot.
-- Il generatore (`generateLevel`) prova molti candidati e tiene quello che rispetta la difficoltà richiesta (`difficultyTarget`): vittorie massime di un giocatore «d'istinto» e minime di uno che ragiona. `npm test` stampa la tabella per fascia (circa: Facile 100% d'istinto, Difficile ~80-100%, Molto difficile ~35%, Estremo ~30%; a caso 100% → ~12%; ragionando sempre ~90-100%).
+- **Sempre più veicoli**: il numero di veicoli da usare cresce con i livelli (8 al livello 1, ~20 al 12, ~30 al 20, 34-38 dal 30 in poi: è il massimo che entra in una griglia 11×11 lasciando pochi veicoli liberi all'inizio) e la griglia cresce con loro (5×6 → 11×11). `npm test` controlla che la media per blocchi di 10 livelli non cali mai. I livelli alti si generano a piccoli passi in background (`generateLevelAsync`) mentre si gioca, così «Avanti» parte subito.
+- La difficoltà cresce a lungo ed è **misurata, non solo dichiarata**: griglia fino a 11×11, 3→9 colori, capienze maggiori, catene di veicoli bloccati sempre più profonde (pochi veicoli liberi all'inizio) e, soprattutto, un anello che si riempie dei colori dei veicoli ancora bloccati. Chi tocca il veicolo che carica più passeggeri vince quasi sempre nei livelli bassi e raramente in quelli alti, mentre chi ragiona sulle dipendenze (e sui colori già sull'anello) ce la fa: ai livelli Molto difficile ed Estremo bisogna trovare la sequenza giusta, perché i veicoli subito liberi non hanno quasi passeggeri sull'anello e quelli giusti vanno sbloccati prima, senza riempire tutti gli slot.
+- Il generatore (`generateLevel`) prova molti candidati e tiene quello che rispetta la difficoltà richiesta (`difficultyTarget`): vittorie massime di un giocatore «d'istinto» e minime di uno che ragiona. `npm test` stampa la tabella per fascia (circa: Facile 100% d'istinto, Difficile ~100%, Molto difficile ~65%, Estremo ~45%; a caso 100% → ~10%; ragionando sempre ~95-100%). Con 35 veicoli l'istinto vince più spesso che con 20, perciò i livelli alti puntano più sul numero di cose da pianificare che sul vincolo più stretto.
 - Veicoli: auto (2 celle: berlina, utilitaria, sportiva), furgone (3), corriera (4, dal livello 6) e camion (4, dal livello 10), questi ultimi molto capienti. I modelli sono in `src/vehicles.js`.
 
 ## Fine livello
@@ -64,15 +66,19 @@ Quando l'ultimo passeggero sale compare una **festa di coriandoli** (cannoni dag
 - **Stelle prestazione** (1–3): completato, senza errori, senza bonus.
 - **Monete** 🪙: a livello superato `10 + 6×stelle difficoltà + 5×stelle prestazione (+15 se 🔥)`; metà se il livello era già stato superato; nulla se si perde. Si parte con 100 monete.
 - **Bonus accumulabili**: i booster non si rigenerano più a ogni livello ma sono un inventario (1 di ciascuno all'inizio, +1 in regalo ogni 3 livelli superati per la prima volta). Il numero è nel badge del pulsante; a zero compare «+» e il tocco apre il **negozio** (anche toccando le monete in alto): VIP 40, Disporre 30, Mescola 30, Torretta 60.
-- **Ostacoli** (dal livello 5, fino a 8): coni, barili, casse e barriere occupano una cella per sempre; nessun veicolo ha il percorso di uscita su di essi (tranne il caso della ruspa, sotto). `src/obstacles.js`.
-- **Veicoli speciali** (non possono essere jolly):
-  - 🚓 **Polizia** (auto, dal livello ~7; 2 dal ~24): con la sirena salta sopra al traffico, quindi si può toccare anche quando è bloccata da altri veicoli (non dagli ostacoli).
-  - 🚜 **Ruspa** (furgone con lama gialla, dal livello ~10): passa sopra agli ostacoli e li spazza via. Il generatore sceglie un ostacolo "da ruspa" e almeno un veicolo che può uscire solo dopo che la ruspa l'ha tolto, e la soluzione di progetto lo prevede (`computeRemovalOrder` e i test conoscono la regola).
-  - Disporre considera gli ostacoli sempre fissi (scelta prudente).
-- 💡 **Aiuto** (5° bonus, 15 monete, 3 all'inizio): **cerca davvero una sequenza vincente** dallo stato attuale (griglia, ostacoli, anello, rami, slot occupati) con `src/solver.js`, evidenzia il primo veicolo e spiega perché («carica subito 14 passeggeri», «muovilo: libera il veicolo blu, 14 passeggeri già sull'anello», «la ruspa apre la strada»). Se da lì non si può più vincere lo dice e non consuma il bonus.
+- **Veicoli speciali** (non possono essere jolly): 🚓 **Polizia** (auto, dal livello ~7; 2 dal ~24): con la sirena salta sopra al traffico, quindi si può toccare anche quando è bloccata da altri veicoli. Gli ostacoli (coni, barili) e la ruspa sono stati tolti.
+- 💡 **Aiuto** (5° bonus, 15 monete, 3 all'inizio): **cerca davvero una sequenza vincente** dallo stato attuale (griglia, anello, rami, slot occupati) con `src/solver.js`, evidenzia il primo veicolo e spiega perché («carica subito 14 passeggeri», «muovilo: libera il veicolo blu, 14 passeggeri già sull'anello»). Se da lì non si può più vincere lo dice e non consuma il bonus.
 - Nessuna lastra sotto la griglia: i veicoli stanno sul piazzale con un'ombra morbida. Dettagli sui veicoli (targhe, maniglie, specchietti, prese d'aria, antenne, nervature del container, luci ambra, paraspruzzi): in `src/vehicles.js`.
 - Icone dei booster: modelli 3D (corona, frecce, dado, torretta) disegnati con three.js in `src/icons.js` e convertiti in immagini all'avvio.
 - Profilo (monete, punteggio, record, inventario) salvato nel browser (`localStorage`, chiave `trafficProfile`). Debug: `__game.profile`, `__game.refill(n)`.
+
+## Premi giornalieri e missioni
+
+Il pulsante 🎁 (sotto 🔊 e 🎸) apre il pannello **Premi e missioni**; il pallino verde mostra quanti premi aspettano di essere ritirati. All'avvio il pannello si apre da solo se il premio di oggi non è stato ancora ritirato, e a fine livello compare il tasto «Premi e missioni» se c'è qualcosa da ritirare. Il «giorno» è la data locale del dispositivo (si rinnova a mezzanotte).
+
+- **Premio giornaliero** (una volta al giorno, ciclo di 7 giorni): 30 · 40 monete · 2 Aiuto · 60 · Disporre + 20 monete · 90 · **giorno 7: 150 monete + VIP + Torretta**. Ritirare giorni consecutivi fa avanzare la serie; un giorno saltato la riporta al primo premio. Spostare l'orologio indietro non permette di ritirare due volte.
+- **Missioni del giorno** (3, uguali per tutto il giorno e diverse da un giorno all'altro): «Fai salire N passeggeri», «Fai partire N veicoli», «Completa N livelli», «Totalizza N punti», «Vinci un livello senza usare bonus / senza errori / con 3 stelle / Difficile o più», «Usa N bonus», «Fai saltare la polizia». Obiettivi e premi (monete, a volte un bonus) crescono con il livello raggiunto (3 fasce) e sono scelte solo tra quelle fattibili (es. la polizia appare dal livello 7). Il progresso si vede con una barra; a missione completata compare un avviso e il premio si ritira dal pannello. Completando tutte e 3 c'è un **bonus finale** (80 monete + Mescola).
+- Salvataggio nel profilo (`trafficProfile.daily` e `.missions`): i profili salvati prima di questa funzione continuano a funzionare. Debug: `__game.openDaily()`, `__game.mission('passengers', 50)`.
 
 ## Suoni e tema "Rock"
 

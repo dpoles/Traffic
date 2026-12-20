@@ -24,6 +24,23 @@ import {
 } from './levelgen.js';
 import { solve, explainMove } from './solver.js';
 import { createConfetti } from './confetti.js';
+import {
+  DAILY_REWARDS,
+  CHEST_REWARD,
+  dayKey,
+  msUntilReset,
+  dailyStatus,
+  claimDaily,
+  ensureMissions,
+  recordEvent,
+  recordWin,
+  claimMission,
+  claimChest,
+  claimable,
+  missionText,
+  missionDone,
+  allMissionsDone,
+} from './missions.js';
 
 // ---------------------------------------------------------------------------
 // Layout del mondo (unità = 1 cella della griglia)
@@ -37,6 +54,7 @@ const TOTAL_SLOTS = SLOT_COUNT + 1; // indice 0 = slot VIP (sbloccabile col boos
 const RUN_SPEED = 6.5; // velocità dei passeggeri che corrono verso il veicolo
 const BOARD_INTERVAL = 0.05; // intervallo minimo tra due passeggeri che salgono
 const DISPLAY_SLOTS = 8; // 6 giocabili (VIP + 5) e 2 bloccati con il "+"
+const maxUnlocked = () => parseInt(localStorage.getItem('trafficMax') || '1', 10) || 1;
 const SLOT_X = (i) => (i - (DISPLAY_SLOTS - 1) / 2) * 1.3;
 const SLOT_Z = -0.05; // il bordo alto degli slot sta sotto il bordo basso dell'anello (nessuna sovrapposizione)
 const SLOT_LEN = 2.3;
@@ -591,6 +609,15 @@ const ui = {
   shop: document.getElementById('shop'),
   shopRows: document.getElementById('shop-rows'),
   shopCoins: document.getElementById('shop-coins'),
+  mis: document.getElementById('mis'),
+  misDot: document.getElementById('mis-dot'),
+  daily: document.getElementById('daily'),
+  dlDays: document.getElementById('dl-days'),
+  dlClaim: document.getElementById('dl-claim'),
+  dlMsg: document.getElementById('dl-msg'),
+  dlStreak: document.getElementById('dl-streak'),
+  msRows: document.getElementById('ms-rows'),
+  msTimer: document.getElementById('ms-timer'),
 };
 
 // ---------------------------------------------------------------------------
@@ -620,10 +647,17 @@ function loadProfile() {
   p.best = p.best && typeof p.best === 'object' ? p.best : {}; // livello -> { score, stars }
   p.inv = p.inv && typeof p.inv === 'object' ? p.inv : {};
   for (const k of BOOSTER_KEYS) p.inv[k] = Number.isFinite(p.inv[k]) ? Math.max(0, p.inv[k]) : k === 'hint' ? 3 : 1;
+  dailyStatus(p); // normalizza p.daily (profili salvati prima dei premi giornalieri non lo hanno)
+  ensureMissions(p, new Date(), maxUnlocked());
   return p;
 }
 const profile = loadProfile();
 const saveProfile = () => { try { localStorage.setItem('trafficProfile', JSON.stringify(profile)); } catch (e) { /* storage pieno o bloccato */ } };
+// i progressi delle missioni cambiano di continuo (a ogni passeggero): si salvano a intervalli
+let saveT = 0;
+const saveSoon = () => { if (!saveT) saveT = setTimeout(() => { saveT = 0; saveProfile(); }, 1500); };
+window.addEventListener('pagehide', saveProfile);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveProfile(); });
 const starsText = (n, max = 5) => '★'.repeat(n) + '<i>' + '★'.repeat(max - n) + '</i>';
 function paintCoins() {
   ui.stCoinsN.textContent = profile.coins;
@@ -936,6 +970,7 @@ function tapVehicle(id) {
   G.slots[slotIndex] = v;
   if (G.hintId === v.id) G.hintT = 0;
   startDrive(v, slotIndex);
+  if (v.jump) missionEvent('police');
   return true;
 }
 
@@ -1034,6 +1069,7 @@ function departVehicle(v) {
   sfx.depart();
   G.slots[v.slot] = null;
   G.departed++;
+  missionEvent('vehicles');
   G.base += 40;
   paintScore();
   v.state = 'leaving';
@@ -1175,6 +1211,7 @@ function update(dt) {
       G.belt.hide(f.p);
       f.v.boarded++;
       G.boardedTot++;
+      missionEvent('passengers');
       G.base += 10;
       paintScore();
       sfx.board();
@@ -1217,7 +1254,10 @@ function checkEnd(dt) {
       unlockLevel(G.n + 1);
       if (G === gameRef) {
         sfx.coin();
-        showOverlay('Livello completato!', winSummary(res), 'Avanti', () => startLevel(G.n + 1), [{ label: '🛒 Negozio', fn: openShop }], true);
+        const extras = [{ label: '🛒 Negozio', fn: openShop }];
+        const waiting = claimable(profile, new Date(), maxUnlocked());
+        if (waiting) extras.push({ label: '🎁 Premi e missioni (' + waiting + ')', fn: openDaily });
+        showOverlay('Livello completato!', winSummary(res), 'Avanti', () => startLevel(G.n + 1), extras, true);
       }
     }, 1100);
     return;
@@ -1276,9 +1316,12 @@ function settleWin() {
   profile.score += first ? points : Math.max(0, points - prev.score);
   if (record) profile.best[G.n] = { score: points, stars: Math.max(perf, prev ? prev.stars : 0) };
   else if (perf > prev.stars) prev.stars = perf;
+  // missioni del giorno: livello vinto, punti, "senza bonus", "senza errori", 3 stelle, difficoltà alta
+  const missions = recordWin(profile, { stars: d.stars, perf, clean: G.mistakes === 0, noBoost: G.used === 0, points }, new Date(), maxUnlocked());
   saveProfile();
   paintCoins();
-  return { d, base: G.base, timeBonus, clean, noBoost, points, perf, record, coins, first, gift, prevBest: prev ? prev.score : 0 };
+  paintMissionDot();
+  return { d, base: G.base, timeBonus, clean, noBoost, points, perf, record, coins, first, gift, prevBest: prev ? prev.score : 0, missions };
 }
 function winSummary(r) {
   const row = (a, b) => '<div>' + a + '<b>' + b + '</b></div>';
@@ -1292,6 +1335,7 @@ function winSummary(r) {
   h += '<div class="tot">' + 'Punteggio<b>' + r.points + (r.record && !r.first ? '<span class="rec">RECORD</span>' : '') + '</b></div>';
   h += '<div class="tot">' + '🪙 Monete' + '<b>+' + r.coins + '</b></div>';
   if (r.gift) h += '<div>🎁 Regalo<b>' + BOOSTERS[r.gift].ico + ' ' + BOOSTERS[r.gift].name + '</b></div>';
+  for (const m of r.missions || []) h += '<div>🎯 Missione completata<b>✓</b></div><div style="font-size:12px;margin-top:-4px;opacity:.75">' + missionText(m) + '</div>';
   h += '</div>';
   if (!r.first) h += '<div style="font-size:12px;margin:-6px 0 10px;opacity:.7">Livello già superato: monete dimezzate</div>';
   return h;
@@ -1345,9 +1389,136 @@ function closeShop() {
 document.getElementById('shop-close').addEventListener('click', closeShop);
 ui.stCoins.addEventListener('click', openShop);
 
+
+// ---- premi giornalieri e missioni ----
+function missionEvent(ev, amount = 1) {
+  const done = recordEvent(profile, ev, amount, new Date(), maxUnlocked());
+  if (done.length) {
+    // le missioni completate con la vittoria si mostrano nel riepilogo; le altre con un avviso
+    if (ev !== 'levels') {
+      toast('🎯 Missione completata: ' + missionText(done[0]) + (done.length > 1 ? ' (+' + (done.length - 1) + ')' : ''));
+      sfx.coin();
+    }
+    saveProfile();
+    paintMissionDot();
+  } else saveSoon();
+  if (ui.daily.classList.contains('show')) paintDaily();
+}
+function paintMissionDot() {
+  const n = claimable(profile, new Date(), maxUnlocked());
+  ui.mis.classList.toggle('has', n > 0);
+  ui.misDot.textContent = n;
+}
+const rewardHtml = (rw) => {
+  const parts = [];
+  if (rw.coins) parts.push('🪙 ' + rw.coins);
+  for (const [k, n] of Object.entries(rw.inv || {})) parts.push(iconHtml(k, 'ico3d mini') + '×' + n);
+  return parts.join(' ');
+};
+const rewardText = (rw) => {
+  const parts = [];
+  if (rw.coins) parts.push(rw.coins + ' monete');
+  for (const [k, n] of Object.entries(rw.inv || {})) parts.push(n + '× ' + BOOSTERS[k].name);
+  return parts.join(' + ');
+};
+const timeLeftText = () => {
+  const m = Math.ceil(msUntilReset(new Date()) / 60000);
+  return 'nuove tra ' + (m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min');
+};
+let dailyPrevPause = false;
+let dailyTimer = 0;
+function paintDaily() {
+  const now = new Date();
+  const st = dailyStatus(profile, now);
+  const ms = ensureMissions(profile, now, maxUnlocked());
+  ui.dlStreak.textContent = st.streak > 0 ? 'Serie: ' + st.streak + (st.streak === 1 ? ' giorno' : ' giorni') : 'Torna ogni giorno!';
+  ui.dlDays.innerHTML = '';
+  DAILY_REWARDS.forEach((rw, i) => {
+    const done = st.claimed ? i <= st.index : i < st.index;
+    const d = document.createElement('div');
+    d.className = 'dc' + (done ? ' done' : '') + (!st.claimed && i === st.index ? ' today' : '') + (i === 6 ? ' big' : '');
+    const icon = rw.inv ? iconHtml(Object.keys(rw.inv)[0], 'ico3d mini') : '🪙';
+    const extra = rw.inv && rw.coins ? ' +🪙' + rw.coins : '';
+    const val = rw.inv ? '×' + Object.values(rw.inv)[0] + extra : rw.coins;
+    d.innerHTML = '<span class="dn">Giorno ' + (i + 1) + '</span><span class="di">' + icon + '</span><span class="dv">' + val + '</span>' + (done ? '<span class="ck">✓</span>' : '');
+    if (i === 6) d.innerHTML = '<span class="dn">Giorno 7 · Premio grosso</span><span class="di">🪙 ' + iconHtml('vip', 'ico3d mini') + iconHtml('turret', 'ico3d mini') + '</span><span class="dv">' + rw.coins + ' monete + VIP + Torretta</span>' + (done ? '<span class="ck">✓</span>' : '');
+    ui.dlDays.appendChild(d);
+  });
+  ui.dlClaim.disabled = st.claimed;
+  ui.dlClaim.textContent = st.claimed ? 'Già ritirato: torna domani' : 'Ritira il premio';
+  ui.msTimer.textContent = timeLeftText();
+  ui.msRows.innerHTML = '';
+  ms.list.forEach((m, i) => {
+    const row = document.createElement('div');
+    const fin = missionDone(m);
+    row.className = 'ms-row' + (m.claimed ? ' fin' : '');
+    const pct = Math.round((100 * m.progress) / m.goal);
+    row.innerHTML = '<div class="mt">' + missionText(m) + '<div class="bar"><i style="width:' + pct + '%"></i></div><small>' + (m.claimed ? 'Ritirato' : (fin ? 'Completata · ' : m.progress + ' / ' + m.goal + ' · ') + rewardHtml(m.rw)) + '</small></div>';
+    const btn = document.createElement('button');
+    btn.textContent = m.claimed ? '✓' : 'Ritira';
+    btn.disabled = !fin || m.claimed;
+    btn.onclick = () => claimMissionUi(i);
+    row.appendChild(btn);
+    ui.msRows.appendChild(row);
+  });
+  const chest = document.createElement('div');
+  const all = allMissionsDone(profile);
+  chest.className = 'ms-row chest' + (ms.chestClaimed ? ' fin' : '');
+  chest.innerHTML = '<div class="mt">🎁 Bonus: tutte e 3<small>' + ms.list.filter(missionDone).length + ' / 3 · ' + rewardHtml(CHEST_REWARD) + '</small></div>';
+  const cb = document.createElement('button');
+  cb.textContent = ms.chestClaimed ? '✓' : 'Ritira';
+  cb.disabled = !all || ms.chestClaimed;
+  cb.onclick = claimChestUi;
+  chest.appendChild(cb);
+  ui.msRows.appendChild(chest);
+}
+function afterClaim(rw, msg) {
+  sfx.coin();
+  saveProfile();
+  paintCoins();
+  paintMissionDot();
+  ui.dlMsg.textContent = msg + rewardText(rw);
+  paintDaily();
+}
+function claimDailyUi() {
+  const rw = claimDaily(profile, new Date());
+  if (rw) afterClaim(rw, 'Hai ricevuto: ');
+  return rw;
+}
+function claimMissionUi(i) {
+  const rw = claimMission(profile, i, new Date(), maxUnlocked());
+  if (rw) afterClaim(rw, 'Missione: ');
+  return rw;
+}
+function claimChestUi() {
+  const rw = claimChest(profile, new Date(), maxUnlocked());
+  if (rw) afterClaim(rw, 'Bonus del giorno: ');
+  return rw;
+}
+function openDaily() {
+  if (ui.daily.classList.contains('show')) return;
+  dailyPrevPause = paused;
+  paused = true;
+  audio.setPaused(true);
+  ui.dlMsg.textContent = '';
+  paintDaily();
+  ui.daily.classList.add('show');
+  dailyTimer = setInterval(() => { ui.msTimer.textContent = timeLeftText(); if (dayKey() !== profile.missions.day || (dailyStatus(profile).claimed && !ui.dlClaim.disabled)) paintDaily(); }, 20000);
+}
+function closeDaily() {
+  ui.daily.classList.remove('show');
+  clearInterval(dailyTimer);
+  paused = dailyPrevPause;
+  audio.setPaused(paused);
+  if (G) refreshBoosters();
+  if (G && G.phase === 'lost') showLose();
+}
+document.getElementById('daily-close').addEventListener('click', closeDaily);
+ui.dlClaim.addEventListener('click', claimDailyUi);
+ui.mis.addEventListener('click', openDaily);
+
 // ---- selezione livelli ----
 const LEVELS_SHOWN = 60;
-const maxUnlocked = () => parseInt(localStorage.getItem('trafficMax') || '1', 10) || 1;
 function unlockLevel(n) {
   if (n > maxUnlocked()) localStorage.setItem('trafficMax', String(n));
 }
@@ -1426,6 +1597,7 @@ function useVip() {
   if (G.boosters.vip <= 0 || G.vipActive) return false;
   G.boosters.vip--;
   G.used++;
+  missionEvent('booster');
   G.vipActive = true;
   sfx.vip();
   paintVipSlot(true);
@@ -1482,6 +1654,7 @@ function useHint() {
   if (r.status === 'unknown') msg = 'Mossa consigliata. ' + msg;
   G.boosters.hint--;
   G.used++;
+  missionEvent('booster');
   G.hintId = r.first;
   G.hintT = 8;
   sfx.hint();
@@ -1513,6 +1686,7 @@ function useShuffle() {
   sfx.shuffle();
   G.boosters.shuffle--;
   G.used++;
+  missionEvent('booster');
   refreshBoosters();
   return true;
 }
@@ -1567,6 +1741,7 @@ function useArrange() {
   sfx.arrange();
   G.boosters.arrange--;
   G.used++;
+  missionEvent('booster');
   refreshBoosters();
   return true;
 }
@@ -1696,6 +1871,7 @@ function useTurret(color) {
   G.avail[color] = Math.max(0, (G.avail[color] || 0) - K);
   G.boosters.turret--;
   G.used++;
+  missionEvent('booster');
   const gap = Math.min(0.12, 1.6 / K);
   G.turretFx = { t: 0, list, i: 0, gap, color, hex: COLORS[color].hex, last: 0.35 + (K - 1) * gap };
   G.turretT = G.turretFx.last + 1.2;
@@ -1872,6 +2048,9 @@ const startN = parseInt(params.get('level') || localStorage.getItem('trafficLeve
 applyTheme(themeName);
 startLevel(startN);
 requestAnimationFrame(frame);
+paintMissionDot();
+// all'avvio, se il premio di oggi non è stato ritirato, si propone subito
+if (!dailyStatus(profile).claimed) setTimeout(openDaily, 1200);
 
 // API di debug / test automatici
 window.__game = {
@@ -1887,6 +2066,12 @@ window.__game = {
   buy: buyBooster,
   solve: () => solve(liveState(), { ms: 600 }),
   confetti,
+  openDaily,
+  closeDaily,
+  claimDaily: claimDailyUi,
+  claimMission: claimMissionUi,
+  claimChest: claimChestUi,
+  mission: missionEvent,
   boost: (name, arg) => ({ vip: useVip, shuffle: useShuffle, arrange: useArrange, turret: useTurret, hint: useHint })[name](arg),
   step: (dt, n = 1) => { for (let i = 0; i < n; i++) update(dt); },
 };
