@@ -78,6 +78,9 @@ export class Belt {
     this.feeders = [];
     this.theta = 0;
     this.inst = null;
+    this.hatInst = null;
+    this.spInst = {};
+    this.acc = { hat: null, specials: new Map(), geos: {} }; // accessori (cappello di tutti, passeggeri speciali): impostati prima di build()
     this._tmpA = new THREE.Vector3();
     this._tmpB = new THREE.Vector3();
   }
@@ -143,6 +146,26 @@ export class Belt {
       return { id, color, pos: new THREE.Vector3(), scale: 1, hidden: false, where: 'ring', pulse: undefined };
     });
     this.inst.instanceColor.needsUpdate = true;
+
+    // cappello indossato da tutti (istanze bianche: i colori sono nella geometria) e cimieri dei passeggeri speciali
+    const accMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, vertexColors: true });
+    this.hatInst = new THREE.InstancedMesh(this.acc.hat || this.personGeo, accMat, T);
+    this.hatInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.hatInst.frustumCulled = false;
+    this.hatInst.visible = !!this.acc.hat;
+    this.scene.add(this.hatInst);
+    this.objects.push(this.hatInst);
+    this.spInst = {};
+    const byType = {};
+    for (const [id, type] of this.acc.specials) if (id < T && this.acc.geos[type]) { (byType[type] ||= []).push(id); this.people[id].special = type; }
+    for (const [type, ids] of Object.entries(byType)) {
+      const im = new THREE.InstancedMesh(this.acc.geos[type], accMat, ids.length);
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.frustumCulled = false;
+      this.scene.add(im);
+      this.objects.push(im);
+      this.spInst[type] = { im, ids };
+    }
 
     // i primi riempiono l'anello (nell'ordine in cui arriveranno al cancello),
     // poi il ramo sinistro e infine il destro
@@ -334,7 +357,7 @@ export class Belt {
   dispose() {
     for (const o of this.objects) {
       this.scene.remove(o);
-      if (o.geometry && o.geometry !== this.personGeo) o.geometry.dispose();
+      if (o.geometry && o.geometry !== this.personGeo && o !== this.hatInst && !Object.values(this.spInst).some((x) => x.im === o)) o.geometry.dispose();
       if (o.isInstancedMesh) o.dispose();
     }
     this.objects = [];
@@ -487,7 +510,7 @@ export class Belt {
     const arr = this.inst.instanceMatrix.array;
     for (let i = 0; i < this.people.length; i++) {
       const p = this.people[i];
-      const s = p.hidden ? 0 : p.scale * PERSON_SCALE;
+      const s = p.hidden ? 0 : p.scale * PERSON_SCALE * (p.special ? 1.3 : 1);
       const o = i * 16;
       arr[o] = s; arr[o + 1] = 0; arr[o + 2] = 0; arr[o + 3] = 0;
       arr[o + 4] = 0; arr[o + 5] = s; arr[o + 6] = 0; arr[o + 7] = 0;
@@ -495,6 +518,26 @@ export class Belt {
       arr[o + 12] = p.pos.x; arr[o + 13] = p.pos.y; arr[o + 14] = p.pos.z; arr[o + 15] = 1;
     }
     this.inst.instanceMatrix.needsUpdate = true;
+    if (this.hatInst.visible) {
+      // il cappello segue il passeggero (chi ha un cimiero speciale non lo porta)
+      const h = this.hatInst.instanceMatrix.array;
+      h.set(arr);
+      for (let i = 0; i < this.people.length; i++) if (this.people[i].special) h.fill(0, i * 16, i * 16 + 16);
+      this.hatInst.instanceMatrix.needsUpdate = true;
+    }
+    for (const { im, ids } of Object.values(this.spInst)) {
+      const a = im.instanceMatrix.array;
+      ids.forEach((id, k) => a.set(arr.subarray(id * 16, id * 16 + 16), k * 16));
+      im.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  // cambia il cappello di tutti i passeggeri (null = nessuno)
+  setHat(geo) {
+    this.acc.hat = geo;
+    if (!this.hatInst) return;
+    if (geo) this.hatInst.geometry = geo;
+    this.hatInst.visible = !!geo;
   }
 
   // il passeggero è salito: non va più disegnato

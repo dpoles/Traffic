@@ -79,11 +79,11 @@ export function levelConfig(n) {
     closeBias: kk <= 16 ? lin(0, 1, 3, 16) : lin(1, 0.6, 16, 30),
     closeDeep: kk <= 16 ? lin(0, 0.8, 6, 16) : lin(0.8, 0.3, 16, 30),
     // veicoli speciali: la polizia salta il traffico (dal livello ~7)
-    policeCount: kk >= 6 ? (kk >= 24 ? 2 : 1) : 0,
+    policeCount: kk >= 6 ? 1 : 0,
     // ambulanza (passa sopra le auto), taxi (retromarcia), autopompa (scavalca un veicolo)
-    ambulanceCount: kk >= 10 ? (kk >= 40 ? 2 : 1) : 0,
-    taxiCount: kk >= 14 ? (kk >= 32 ? 2 : 1) : 0,
-    fireCount: kk >= 20 ? (kk >= 50 ? 2 : 1) : 0,
+    ambulanceCount: kk >= 10 ? 1 : 0,
+    taxiCount: kk >= 14 ? 1 : 0,
+    fireCount: kk >= 20 ? 1 : 0,
     // quanto spesso il nastro mette sull'anello passeggeri che ancora non si possono servire (vedi designRingBelt)
     trap: lin(0, 1, 3, 24),
     // file di passeggeri dello stesso colore sul nastro (0 = mescolati, 1 = grossi blocchi)
@@ -230,7 +230,7 @@ export function designRingBelt(order, cols, rows, slots, rnd, opts = {}) {
     for (const e of s.parked) if (!e.wild) freeColors.add(e.color);
   };
   const pickWeighted = (cands) => {
-    const f = (c) => (c === lastColor ? 1 + blocky * 12 : 1);
+    const f = (c) => (c === lastColor ? 1 + blocky * 25 : 1);
     let t = 0;
     for (const [c, w] of cands) t += w * f(c);
     let r = rnd() * t;
@@ -537,7 +537,7 @@ export function tryGenerate(n, seed) {
 // subito) e minime di chi ragiona (considera anche quali veicoli libera). Ai livelli alti l'istinto non basta: bisogna trovare la sequenza.
 export function difficultyTarget(n) {
   const { stars, hard } = difficultyOf(n);
-  const greedy = [1, 0.99, 0.7, 0.35, 0.1][stars - 1] * (hard && stars > 2 ? 0.8 : 1);
+  const greedy = [1, 0.99, 0.7, 0.28, 0.06][stars - 1] * (hard && stars > 2 ? 0.8 : 1);
   const smart = stars >= 3 ? 0.45 : 0;
   return { greedy, smart };
 }

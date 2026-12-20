@@ -31,13 +31,15 @@ Apri `index.html` nel browser (file singolo, nessun server). Parametro utile: `?
 ```
 npm install
 npm run build   # genera index.html da src/
-npm test        # missioni/premi giornalieri + ogni livello generato è risolvibile, difficoltà misurata
+npm test        # missioni/premi giornalieri, mondi/sfide/collezione + ogni livello generato è risolvibile, difficoltà misurata
 ```
 
 - `src/levelgen.js` – logica pura: veicoli, griglia, generazione dei livelli. I livelli sono **sempre risolvibili**: la griglia è costruita al contrario (ogni veicolo inserito ha la via libera rispetto a quelli già presenti) e il nastro (`designRingBelt`) è generato simulando la soluzione di progetto con le regole reali dell'anello.
 - `src/ringmodel.js`, `src/ringsim.js` – modello astratto (senza animazioni) del gioco reale: anello da 90 posti rifornito dai rami, slot, jolly. Servono a verificare i livelli, a stimarne la durata e a **misurarne la difficoltà** con giocatori simulati (a caso, d'istinto, ragionato).
 - `src/solver.js` – risolutore: dallo stato reale della partita cerca una sequenza di mosse che vince. Alimenta **Aiuto**, la verifica di **Disporre** e i test.
 - `src/missions.js` – premio giornaliero (serie di 7 giorni) e missioni del giorno: modulo puro, testato da `test/missions.test.mjs`.
+- `src/worlds.js`, `src/challenges.js`, `src/collection.js` – moduli puri per mondi (ogni 20 livelli), sfide a tempo e collezione (vernici, cappelli, album, passeggeri speciali): testati da `test/extras.test.mjs`.
+- `src/accessories.js` – geometrie dei cappelli e dei cimieri dei passeggeri speciali (istanziate dall'anello in `belt.js`).
 - `src/confetti.js` – festa di coriandoli a fine livello (canvas 2D a tutto schermo).
 - `src/belt.js` – anello rotante, rami di alimentazione, vuoti, imbarco al cancello.
 - `src/main.js` – scena 3D, animazioni, input, regole di imbarco, vittoria/sconfitta.
@@ -45,14 +47,14 @@ npm test        # missioni/premi giornalieri + ogni livello generato è risolvib
 
 ## Da fare
 
-Slot extra sbloccabili con monete/pubblicità, nuovi veicoli speciali (ambulanza, taxi, autopompa), classifica.
+Slot extra sbloccabili con monete/pubblicità, classifica.
 
 ## Livelli e difficoltà
 
 - I livelli sono illimitati e si scelgono toccando il titolo "Livello N" (sbloccati man mano; ogni 5 livelli ce n'è uno "duro", segnato con 🔥).
 - **Sempre più veicoli**: il numero di veicoli da usare cresce con i livelli (8 al livello 1, ~20 al 12, ~30 al 20, 34-38 dal 30 in poi: è il massimo che entra in una griglia 11×11 lasciando pochi veicoli liberi all'inizio) e la griglia cresce con loro (5×6 → 11×11). `npm test` controlla che la media per blocchi di 10 livelli non cali mai. I livelli alti si generano a piccoli passi in background (`generateLevelAsync`) mentre si gioca, così «Avanti» parte subito.
 - La difficoltà cresce a lungo ed è **misurata, non solo dichiarata**: griglia fino a 11×11, 3→9 colori, capienze maggiori, catene di veicoli bloccati sempre più profonde (pochi veicoli liberi all'inizio) e, soprattutto, un anello che si riempie dei colori dei veicoli ancora bloccati. Chi tocca il veicolo che carica più passeggeri vince quasi sempre nei livelli bassi e raramente in quelli alti, mentre chi ragiona sulle dipendenze (e sui colori già sull'anello) ce la fa: ai livelli Molto difficile ed Estremo bisogna trovare la sequenza giusta, perché i veicoli subito liberi non hanno quasi passeggeri sull'anello e quelli giusti vanno sbloccati prima, senza riempire tutti gli slot.
-- Il generatore (`generateLevel`) prova molti candidati e tiene quello che rispetta la difficoltà richiesta (`difficultyTarget`): vittorie massime di un giocatore «d'istinto» e minime di uno che ragiona. `npm test` stampa la tabella per fascia (circa: Facile 100% d'istinto, Difficile ~100%, Difficile ~93%, Molto difficile ~60%, Estremo ~32%; a caso 100% → 63% → ~5%; ragionando ~86-100%). Con 35 veicoli l'istinto vince più spesso che con 20, perciò i livelli alti puntano più sul numero di cose da pianificare che sul vincolo più stretto.
+- Il generatore (`generateLevel`) prova molti candidati e tiene quello che rispetta la difficoltà richiesta (`difficultyTarget`): vittorie massime di un giocatore «d'istinto» e minime di uno che ragiona. `npm test` stampa la tabella per fascia (circa, giocatore «d'istinto»: Facile 100%, Medio 100%, Difficile ~93%, Molto difficile ~46%, Estremo ~32%; a caso 100% → 65% → ~5%; ragionando ~88-100%). Polizia, ambulanza, taxi e autopompa compaiono al massimo una volta per livello perché rendono i livelli più facili per chi gioca d'istinto. Con 35 veicoli l'istinto vince più spesso che con 20, perciò i livelli alti puntano più sul numero di cose da pianificare che sul vincolo più stretto.
 - **Colori a blocchi**: salendo di livello il nastro mette sull'anello file sempre più lunghe dello stesso colore (`blocky` in `designRingBelt`): l'anello si riempie di blocchi e il veicolo giusto va tenuto pronto al momento giusto, quindi trovare la combinazione esatta è molto più difficile. Questo, insieme a soglie di selezione più severe, ha abbassato la vittoria d'istinto ai livelli Molto difficile/Estremo.
 - Veicoli: auto (2 celle: berlina, utilitaria, sportiva), furgone (3), corriera (4, dal livello 6) e camion (4, dal livello 10), questi ultimi molto capienti. I modelli sono in `src/vehicles.js`.
 
@@ -86,10 +88,18 @@ Il pulsante 🎁 (sotto 🔊 e 🎸) apre il pannello **Premi e missioni**; il p
 - **Missioni del giorno** (3, uguali per tutto il giorno e diverse da un giorno all'altro): «Fai salire N passeggeri», «Fai partire N veicoli», «Completa N livelli», «Totalizza N punti», «Vinci un livello senza usare bonus / senza errori / con 3 stelle / Difficile o più», «Usa N bonus», «Fai saltare la polizia». Obiettivi e premi (monete, a volte un bonus) crescono con il livello raggiunto (3 fasce) e sono scelte solo tra quelle fattibili (es. la polizia appare dal livello 7). Il progresso si vede con una barra; a missione completata compare un avviso e il premio si ritira dal pannello. Completando tutte e 3 c'è un **bonus finale** (80 monete + Mescola).
 - Salvataggio nel profilo (`trafficProfile.daily` e `.missions`): i profili salvati prima di questa funzione continuano a funzionare. Debug: `__game.openDaily()`, `__game.mission('passengers', 50)`.
 
+## Combo, sfide a tempo, mondi e collezione
+
+- **Combo**: ogni veicolo che parte entro 22 s dal precedente, senza toccare veicoli bloccati, alza la serie. Dalla seconda in poi compare «COMBO ×N» con un bonus di punti (20 × (N−1), massimo 100 per veicolo; poi moltiplicato dalla fascia di difficoltà) e un suono che sale di tono. Un errore azzera la serie. A fine livello il riepilogo mostra la combo massima.
+- **Passeggeri speciali** (dal livello 2, 1-8 per livello a seconda del numero di passeggeri): più grandi del 30% e con un cimiero. 👑 **VIP** (corona dorata): +8 monete · 🎈 **bimbo col palloncino**: +150 punti · 🎸 **rockstar** (cresta rosa-rossa): +1 Aiuto. Il tipo resta legato alla persona anche con Mescola (cambia i colori, non chi è speciale); se la Torretta la elimina, il premio salta. La prima volta che ne sale uno di un tipo si scopre nell'album.
+- **Sfide a tempo** (dal livello 3): dopo 25 s di gioco compare una sfida in alto («Fai salire N passeggeri», «Fai partire 2 veicoli», «Fai partire 2 veicoli senza errori», 25-40 s). Le richieste sono tarate sul ritmo reale misurato giocando col risolutore (~1 passeggero/s, un veicolo ogni 8-16 s): servono circa il 60% di quel ritmo. Premio: 15-35 monete, a volte un Aiuto. Al massimo 3 per livello, con almeno 35 s di pausa tra una e l'altra.
+- **Mondi**: ogni 20 livelli cambia ambiente: 🌸 Giardino (1-20), 🏖️ Spiaggia (21-40), ⛄ Neve (41-60), 🌃 Città di notte (61-80), 🎸 Palco rock (81-100), poi si ricomincia. All'ingresso di un mondo nuovo compare una nota nel banner. Il pulsante 🎸 forza il palco rock su ogni livello (e torna ai mondi alla pressione successiva); si può anche provare un mondo con `?theme=spiaggia|neve|notte|rock`.
+- **Collezione** (pulsante 🎨): *vernici* per i veicoli (Standard, Lucida 150, Opaca 120, Neon 250, Caramella 300 monete) e *cappelli* per tutti i passeggeri (Nessuno, Festa 80, Berretto 100, Fiore 100, Cilindro 140, Babbo 160). Si comprano con le monete e si equipaggiano subito; la scelta è salvata nel profilo (`trafficProfile.coll`). Tre sezioni d'album danno un premio una tantum: tutte le vernici (120 monete), tutti i cappelli (150), tutti e tre i passeggeri speciali scoperti (100 monete + Mescola).
+
 ## Suoni e tema "Rock"
 
 - **Suoni**: tutti sintetizzati con WebAudio (nessun file audio), in `src/audio.js`. Effetti per tocco, veicolo bloccato, motore alla partenza, frenata nello slot, passeggeri che salgono (note di scala pentatonica che salgono a catena), veicolo che parte sgommando, booster, vittoria e sconfitta. L'audio parte al primo tocco (regola dei browser). Il pulsante 🔊 in alto a sinistra silenzia tutto (scelta ricordata); la pausa ferma i suoni. Non c'è musica di sottofondo.
-- **Temi**: il pulsante 🎸/🌸 cambia tra il giardino "sakura" (musica morbida a pizzico) e il palco **Rock** (amplificatori, fulmini al neon, riflettori (nessuna musica di sottofondo)). Si può forzare con `?theme=rock`. Il cambio di tema ricomincia il livello corrente.
+- **Temi**: l'ambiente segue il mondo del livello (vedi «Combo, sfide a tempo, mondi e collezione»); il pulsante 🎸 forza il palco **Rock** (amplificatori, fulmini al neon, riflettori) e ricomincia il livello corrente. Si può forzare con `?theme=rock`.
 - Il tema Rock è ispirato a uno stile generico hard rock: non usa nome, logo né brani di gruppi esistenti.
 
 ## Veicoli jolly e Torretta

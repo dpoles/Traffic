@@ -25,6 +25,10 @@ import {
 } from './levelgen.js';
 import { solve, explainMove } from './solver.js';
 import { createConfetti } from './confetti.js';
+import { hatGeometry, specialGeometry } from './accessories.js';
+import { worldOf, isWorldStart, WORLDS } from './worlds.js';
+import { SKINS, HATS, SPECIALS, ensureColl, buyItem, equipItem, albumProgress, checkAlbum, recordSpecial, pickSpecials, ALBUM_NAMES, ALBUM_REWARDS } from './collection.js';
+import { makeChallenge, challengeEvent, challengeTick, challengeText, nextChallengeAt } from './challenges.js';
 import {
   DAILY_REWARDS,
   CHEST_REWARD,
@@ -114,12 +118,32 @@ const THEMES = {
     board: [0x2e2e3b, 0x15151d, 0x3a3a4b], wall: 0x62627c, border: 0xe0192f, floor: 0x1d1c27,
   },
 };
+THEMES.spiaggia = {
+  bg: 0x8fd8ef, hemi: [0xffffff, 0xf3deb0, 1.3], sun: [0xfff3d6, 1.9],
+  top: 0x8fd8ef, park: 0xf2dca4, road: 0xb98a5a, curb: 0xf5e9c8,
+  slotB: 0xf0e2b8, slotF: 0x9c8a62, lockB: 0x6fcf8a, lockF: 0x8a8f94, plus: '#4cc47a',
+  board: [0xf5e6bd, 0xe3cf9d, 0xefdcae], wall: 0xfff6e0, border: 0xffffff, floor: 0x6b8aa0,
+};
+THEMES.neve = {
+  bg: 0xcfe6f7, hemi: [0xffffff, 0xb6c8e6, 1.3], sun: [0xf4f8ff, 1.7],
+  top: 0xcfe6f7, park: 0xe9f1fa, road: 0x8fa3b8, curb: 0xffffff,
+  slotB: 0xdfe8f2, slotF: 0x7b8aa0, lockB: 0x6fcf8a, lockF: 0x8a96a6, plus: '#4cc47a',
+  board: [0xeef4fb, 0xd2deec, 0xe3ebf6], wall: 0xffffff, border: 0xbfe0ff, floor: 0x5f7792,
+};
+THEMES.notte = {
+  bg: 0x0b1233, hemi: [0x9fb0ff, 0x151a3d, 0.95], sun: [0xcfd8ff, 1.2],
+  top: 0x0b1233, park: 0x1a2145, road: 0x2a3156, curb: 0xffd24a,
+  slotB: 0x55608f, slotF: 0x1c2142, lockB: 0x4cc47a, lockF: 0x2b3150, plus: '#ffd24a',
+  board: [0x2a3156, 0x151a3d, 0x333b66], wall: 0x5a6aa8, border: 0x45e0ff, floor: 0x151a3d,
+};
 const THEME_KEY = 'trafficTheme';
-let themeName = (() => {
+// modalità: 'auto' = lo scenario cambia ogni 20 livelli (mondi); 'rock' = palco rock forzato (pulsante 🎸)
+let themeMode = (() => {
   const q = new URLSearchParams(location.search).get('theme');
-  const t = q || localStorage.getItem(THEME_KEY) || 'sakura';
-  return THEMES[t] ? t : 'sakura';
+  const t = q || localStorage.getItem(THEME_KEY) || 'auto';
+  return THEMES[t] && t !== 'sakura' ? t : 'auto';
 })();
+let themeName = themeMode === 'auto' ? 'sakura' : themeMode;
 const TH = () => THEMES[themeName];
 const audio = createAudio();
 const sfx = audio.sfx;
@@ -299,7 +323,10 @@ const world = new THREE.Group();
 scene.add(world);
 const sceneryA = new THREE.Group(); // giardino giapponese (tema sakura)
 const sceneryR = new THREE.Group(); // palco rock
-scene.add(sceneryA, sceneryR);
+const sceneryB = new THREE.Group(); // spiaggia
+const sceneryC = new THREE.Group(); // neve
+const sceneryD = new THREE.Group(); // città di notte
+scene.add(sceneryA, sceneryR, sceneryB, sceneryC, sceneryD);
 
 function addPlane(w, d, x, z, color, y = 0, receive = true, radius = 0) {
   let geo;
@@ -386,6 +413,160 @@ makeLantern(4.55, -3.3);
     im.setMatrixAt(i, m4);
   }
   sceneryA.add(im);
+})();
+
+// ---------------------------------------------------------------------------
+// Mondi: spiaggia, neve, città di notte (decorazioni ai lati dell'anello)
+// ---------------------------------------------------------------------------
+(function buildBeach() {
+  function palm(x, z, sc, lean) {
+    const g = new THREE.Group();
+    for (let k = 0; k < 6; k++) {
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.1 - k * 0.008, 0.12 - k * 0.008, 0.5, 8), std(k % 2 ? 0x9a6a3a : 0xb07a44));
+      seg.position.set(lean * k * k * 0.03, 0.25 + k * 0.48, 0);
+      seg.rotation.z = -lean * k * 0.06;
+      seg.castShadow = true;
+      g.add(seg);
+    }
+    const topX = lean * 36 * 0.03, topY = 3.1;
+    for (let k = 0; k < 7; k++) {
+      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.2, 1.5, 4).rotateZ(Math.PI / 2).translate(0.75, 0, 0), std(k % 2 ? 0x2fa84f : 0x3cc45c, { roughness: 0.8 }));
+      leaf.position.set(topX, topY, 0);
+      leaf.rotation.y = (k / 7) * Math.PI * 2;
+      leaf.rotation.z = -0.35;
+      leaf.scale.set(1, 0.35, 1);
+      g.add(leaf);
+    }
+    g.position.set(x, 0, z);
+    g.scale.setScalar(sc);
+    sceneryB.add(g);
+  }
+  palm(-5.7, -4.4, 0.75, 0.35);
+  palm(5.8, -5.2, 0.8, -0.35);
+  palm(-6.4, -9.2, 0.95, 0.3);
+  palm(6.5, -9.8, 0.95, -0.3);
+  function umbrella(x, z, c1) {
+    const g = new THREE.Group();
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.5, 6), std(0xf3f3f3));
+    pole.position.y = 0.75;
+    const top = new THREE.Mesh(new THREE.ConeGeometry(0.85, 0.4, 12), std(c1, { roughness: 0.8 }));
+    top.position.y = 1.55;
+    const towel = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.02, 0.5), std(0xffffff));
+    towel.position.set(0.1, 0.01, 0.75);
+    g.add(pole, top, towel);
+    g.position.set(x, 0, z);
+    g.rotation.z = 0.12;
+    sceneryB.add(g);
+  }
+  umbrella(-4.4, -3.2, 0xff5a5a);
+  umbrella(4.5, -3.4, 0xffc933);
+  // onde sulla riva e conchiglie
+  const wave = new THREE.Mesh(new THREE.PlaneGeometry(40, 1.2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xb8ecf7, transparent: true, opacity: 0.8 }));
+  wave.position.set(0, 0.006, -14.5);
+  sceneryB.add(wave);
+  const geo = new THREE.SphereGeometry(0.09, 8, 6).scale(1, 0.5, 1);
+  const im = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffe2ec }), 30);
+  const rnd = mulberry32(11), m4 = new THREE.Matrix4();
+  for (let i = 0; i < 30; i++) { m4.makeRotationY(rnd() * 6.28); m4.setPosition((rnd() - 0.5) * 16, 0.04, -3.8 - rnd() * 8); im.setMatrixAt(i, m4); }
+  sceneryB.add(im);
+})();
+(function buildSnow() {
+  function pine(x, z, sc) {
+    const g = new THREE.Group();
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.6, 7), std(0x7a5236));
+    trunk.position.y = 0.3;
+    g.add(trunk);
+    for (let k = 0; k < 4; k++) {
+      const c = new THREE.Mesh(new THREE.ConeGeometry(1.0 - k * 0.2, 0.95, 9), std(0x2f8a5a, { roughness: 0.9 }));
+      c.position.y = 0.95 + k * 0.62;
+      c.castShadow = true;
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.6 - k * 0.13, 0.4, 9), std(0xffffff, { roughness: 1 }));
+      cap.position.y = 1.2 + k * 0.62;
+      g.add(c, cap);
+    }
+    g.position.set(x, 0, z);
+    g.scale.setScalar(sc);
+    sceneryC.add(g);
+  }
+  pine(-5.6, -4.6, 0.7);
+  pine(5.7, -5.4, 0.75);
+  pine(-6.5, -9.4, 0.95);
+  pine(6.6, -9.9, 0.95);
+  function snowman(x, z) {
+    const g = new THREE.Group();
+    const w = std(0xffffff, { roughness: 0.9 });
+    for (const [y, r] of [[0.4, 0.4], [1.0, 0.3], [1.45, 0.22]]) {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), w);
+      b.position.y = y;
+      b.castShadow = true;
+      g.add(b);
+    }
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.22, 6).rotateX(Math.PI / 2), std(0xff8a1f));
+    nose.position.set(0, 1.45, 0.24);
+    const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.2, 10), std(0x222230));
+    hat.position.y = 1.72;
+    g.add(nose, hat);
+    g.position.set(x, 0, z);
+    sceneryC.add(g);
+  }
+  snowman(-4.4, -3.3);
+  snowman(4.5, -3.4);
+  // fiocchi sul terreno
+  const geo = new THREE.CircleGeometry(0.07, 6).rotateX(-Math.PI / 2);
+  const im = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff }), 80);
+  const rnd = mulberry32(21), m4 = new THREE.Matrix4();
+  for (let i = 0; i < 80; i++) { m4.makeRotationY(rnd() * 6.28); m4.setPosition((rnd() - 0.5) * 16, 0.006, -3.8 - rnd() * 9); im.setMatrixAt(i, m4); }
+  sceneryC.add(im);
+})();
+(function buildNight() {
+  const rnd = mulberry32(31);
+  function tower(x, z, w, h, d) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), std(0x232a52, { roughness: 0.9 }));
+    body.position.y = h / 2;
+    body.castShadow = true;
+    g.add(body);
+    // finestre accese (una sola istanza per palazzo)
+    const rows = Math.floor(h / 0.55), cols = Math.max(2, Math.floor(w / 0.5));
+    const win = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.2, 0.28), new THREE.MeshBasicMaterial({ color: 0xffd98a }), rows * cols);
+    const m4 = new THREE.Matrix4();
+    let k = 0;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const on = rnd() < 0.55;
+      m4.makeTranslation(-w / 2 + (c + 0.5) * (w / cols), 0.45 + r * 0.55, d / 2 + 0.01);
+      if (!on) m4.scale(new THREE.Vector3(0, 0, 0));
+      win.setMatrixAt(k++, m4);
+    }
+    g.add(win);
+    g.position.set(x, 0, z);
+    sceneryD.add(g);
+  }
+  tower(-5.9, -4.6, 1.5, 3.4, 1.2);
+  tower(5.9, -5.2, 1.6, 4.4, 1.2);
+  tower(-7.0, -9.2, 2.0, 6.0, 1.5);
+  tower(7.0, -9.8, 2.0, 5.2, 1.5);
+  // lampioni e luna
+  function lamp(x, z) {
+    const g = new THREE.Group();
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 2.0, 6), std(0x2a2f55));
+    pole.position.y = 1;
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffe9a6 }));
+    bulb.position.y = 2.05;
+    const glow = new THREE.PointLight(0xffd98a, 10, 6, 2);
+    glow.position.y = 2.0;
+    g.add(pole, bulb, glow);
+    g.position.set(x, 0, z);
+    sceneryD.add(g);
+  }
+  lamp(-4.4, -3.2);
+  lamp(4.5, -3.3);
+  const moon = new THREE.Mesh(new THREE.SphereGeometry(1.1, 20, 16), new THREE.MeshBasicMaterial({ color: 0xf6f1d4 }));
+  moon.position.set(-3, 9, -22);
+  sceneryD.add(moon);
+  const stars = new THREE.InstancedMesh(new THREE.SphereGeometry(0.06, 5, 4), new THREE.MeshBasicMaterial({ color: 0xffffff }), 60);
+  const m4 = new THREE.Matrix4();
+  for (let i = 0; i < 60; i++) { m4.setPosition((rnd() - 0.5) * 30, 4 + rnd() * 10, -20 - rnd() * 4); stars.setMatrixAt(i, m4); }
+  sceneryD.add(stars);
 })();
 
 const slotMeshes = [];
@@ -533,7 +714,6 @@ const beams = [];
 function applyTheme(name) {
   themeName = THEMES[name] ? name : 'sakura';
   const t = TH();
-  localStorage.setItem(THEME_KEY, themeName);
   scene.background.setHex(t.bg);
   hemi.color.setHex(t.hemi[0]);
   hemi.groundColor.setHex(t.hemi[1]);
@@ -552,11 +732,15 @@ function applyTheme(name) {
   }
   sceneryA.visible = themeName === 'sakura';
   sceneryR.visible = themeName === 'rock';
+  sceneryB.visible = themeName === 'spiaggia';
+  sceneryC.visible = themeName === 'neve';
+  sceneryD.visible = themeName === 'notte';
+  document.body.classList.toggle('dark', themeName === 'notte');
   document.body.classList.toggle('rock', themeName === 'rock');
   const fl = document.querySelector('#level .fl');
   if (fl) fl.textContent = themeName === 'rock' ? '⚡⚡' : '🔥🔥';
   const tb = document.getElementById('thm');
-  if (tb) tb.textContent = themeName === 'rock' ? '🌸' : '🎸';
+  if (tb) tb.textContent = themeMode === 'rock' ? WORLDS[0].ico : '🎸';
   audio.setTheme(themeName);
 }
 
@@ -621,6 +805,15 @@ const ui = {
   shop: document.getElementById('shop'),
   shopRows: document.getElementById('shop-rows'),
   shopCoins: document.getElementById('shop-coins'),
+  chal: document.getElementById('chal'),
+  chalT: document.getElementById('chal-t'),
+  chalN: document.getElementById('chal-n'),
+  chalBar: document.getElementById('chal-bar'),
+  combo: document.getElementById('combo'),
+  fx: document.getElementById('fx'),
+  col: document.getElementById('col'),
+  coll: document.getElementById('coll'),
+  clRows: document.getElementById('cl-rows'),
   mis: document.getElementById('mis'),
   misDot: document.getElementById('mis-dot'),
   daily: document.getElementById('daily'),
@@ -733,6 +926,7 @@ const tmp = new THREE.Vector3();
 
 function clearLevel() {
   confetti.stop();
+  ui.chal.className = '';
   if (!G) return;
   G.vehicles.forEach((v) => {
     if (!v.mesh) return;
@@ -764,10 +958,17 @@ function prefetchNext(n) {
   prefetchT = setTimeout(() => { prefetchCancel = generateLevelAsync(n + 1, () => { prefetchCancel = null; }); }, 2500);
 }
 
+const hatCache = {};
+const hatFor = (id) => (id === 'none' ? null : (hatCache[id] ||= hatGeometry(id)));
+let spGeos = null;
+const specialGeos = () => (spGeos ||= Object.fromEntries(SPECIALS.map((x) => [x.id, specialGeometry(x.id)])));
+
 function startLevel(n) {
   clearLevel();
   localStorage.setItem('trafficLevel', String(n));
   unlockLevel(n);
+  const wanted = themeMode === 'auto' ? worldOf(n).theme : themeMode;
+  if (wanted !== themeName) applyTheme(wanted);
   const lvl = generateLevel(n);
   buildBoard(lvl.cols, lvl.rows);
 
@@ -791,6 +992,9 @@ function startLevel(n) {
 
   const belt = new Belt(scene, personGeo, PALETTE, GATE.z);
   Object.assign(belt.colors, { wall: TH().wall, border: TH().border, floor: TH().floor });
+  // accessori: cappello scelto nella collezione e passeggeri speciali (pochi, con un cimiero e un premio)
+  const specials = pickSpecials(n, lvl.belt.length, mulberry32(n * 131 + 7));
+  belt.acc = { hat: hatFor(ensureColl(profile).hat), specials, geos: specialGeos() };
   belt.build(lvl.belt, lvl.ringShare);
 
   G = {
@@ -824,7 +1028,15 @@ function startLevel(n) {
     loseTimer: 0,
     pops: [],
     time: 0,
+    combo: 0,
+    bestCombo: 0,
+    lastDepart: -99,
+    challenge: null,
+    chDone: 0,
+    chNext: nextChallengeAt(n, 0, 0),
+    chRnd: mulberry32(n * 977 + 5),
   };
+  ui.chal.classList.remove('show');
   recount();
   ui.aim.classList.remove('show');
   ui.bTurret.classList.remove('on');
@@ -835,6 +1047,7 @@ function startLevel(n) {
   paintScore();
   paintCoins();
   const notes = [];
+  if (isWorldStart(n) && themeMode === 'auto') notes.push(worldOf(n).ico + ' Nuovo mondo: ' + worldOf(n).name);
   if (vehicles.some((v) => v.special === 'police')) notes.push('🚓 La polizia salta il traffico');
   if (vehicles.some((v) => v.special === 'ambulance')) notes.push('🚑 L\'ambulanza passa sopra le auto');
   if (vehicles.some((v) => v.special === 'taxi')) notes.push('🚕 Il taxi esce anche in retromarcia');
@@ -968,7 +1181,7 @@ function tapVehicle(id) {
     v.shake = 0.35;
     v.mesh.userData.arrow.material = arrowBadMat;
     if (v.mesh.userData.arrow.userData.twin) v.mesh.userData.arrow.userData.twin.material = arrowBadMat;
-    if (!free) G.mistakes++; // conta solo i tocchi su veicoli bloccati (non quelli a slot pieni)
+    if (!free) { G.mistakes++; comboBreak(); chEvent('mistake'); } // conta solo i tocchi su veicoli bloccati (non quelli a slot pieni)
     sfx.bad();
     return false;
   }
@@ -1086,6 +1299,8 @@ function departVehicle(v) {
   G.slots[v.slot] = null;
   G.departed++;
   missionEvent('vehicles');
+  comboDepart(v);
+  chEvent('depart');
   G.base += 40;
   paintScore();
   v.state = 'leaving';
@@ -1099,6 +1314,7 @@ function popVehicle(v) {
 function update(dt) {
   if (!G) return;
   G.time += dt;
+  tickChallenge(dt);
 
   // lampeggianti della polizia (rosso e blu alternati)
   const flash = Math.floor(G.time * 5) % 2;
@@ -1230,6 +1446,8 @@ function update(dt) {
       f.v.boarded++;
       G.boardedTot++;
       missionEvent('passengers');
+      chEvent('board');
+      if (f.p.special) specialBoarded(f.p, f.v);
       G.base += 10;
       paintScore();
       sfx.board();
@@ -1339,7 +1557,7 @@ function settleWin() {
   saveProfile();
   paintCoins();
   paintMissionDot();
-  return { d, base: G.base, timeBonus, clean, noBoost, points, perf, record, coins, first, gift, prevBest: prev ? prev.score : 0, missions };
+  return { d, base: G.base, timeBonus, clean, noBoost, points, perf, record, coins, first, gift, prevBest: prev ? prev.score : 0, missions, combo: G.bestCombo };
 }
 function winSummary(r) {
   const row = (a, b) => '<div>' + a + '<b>' + b + '</b></div>';
@@ -1352,6 +1570,7 @@ function winSummary(r) {
   if (r.noBoost) h += row('Nessun bonus usato', '+' + r.noBoost);
   h += '<div class="tot">' + 'Punteggio<b>' + r.points + (r.record && !r.first ? '<span class="rec">RECORD</span>' : '') + '</b></div>';
   h += '<div class="tot">' + '🪙 Monete' + '<b>+' + r.coins + '</b></div>';
+  if (r.combo >= 2) h += row('Combo massimo', '×' + r.combo);
   if (r.gift) h += '<div>🎁 Regalo<b>' + BOOSTERS[r.gift].ico + ' ' + BOOSTERS[r.gift].name + '</b></div>';
   for (const m of r.missions || []) h += '<div>🎯 Missione completata<b>✓</b></div><div style="font-size:12px;margin-top:-4px;opacity:.75">' + missionText(m) + '</div>';
   h += '</div>';
@@ -1407,6 +1626,190 @@ function closeShop() {
 document.getElementById('shop-close').addEventListener('click', closeShop);
 ui.stCoins.addEventListener('click', openShop);
 
+
+
+// ---- effetti: testi che salgono, combo, sfide a tempo, passeggeri speciali ----
+function floatText(text, worldPos, cls = '') {
+  tmp.copy(worldPos).project(camera);
+  const el = document.createElement('div');
+  el.className = 'ft ' + cls;
+  el.textContent = text;
+  el.style.left = ((tmp.x * 0.5 + 0.5) * 100).toFixed(1) + '%';
+  el.style.top = ((-tmp.y * 0.5 + 0.5) * 100).toFixed(1) + '%';
+  ui.fx.appendChild(el);
+  setTimeout(() => el.remove(), 1600);
+}
+
+// combo: veicoli che partono di fila senza errori (e senza lunghe pause) fanno guadagnare punti extra
+const COMBO_WINDOW = 22;
+function comboDepart(v) {
+  if (G.time - G.lastDepart > COMBO_WINDOW) G.combo = 0;
+  G.lastDepart = G.time;
+  G.combo++;
+  G.bestCombo = Math.max(G.bestCombo, G.combo);
+  if (G.combo < 2) return;
+  const bonus = 20 * Math.min(G.combo - 1, 5);
+  G.base += bonus;
+  paintScore();
+  sfx.combo(G.combo);
+  ui.combo.innerHTML = 'COMBO ×' + G.combo + '<small>+' + bonus + ' punti</small>';
+  ui.combo.classList.remove('show');
+  void ui.combo.offsetWidth;
+  ui.combo.classList.add('show');
+  floatText('+' + bonus, v.mesh.position, 'gold');
+}
+function comboBreak() {
+  G.combo = 0;
+}
+
+function paintChallenge() {
+  const c = G.challenge;
+  if (!c) return;
+  ui.chalT.textContent = '⏱ ' + challengeText(c);
+  ui.chalN.textContent = c.progress + '/' + c.goal + ' · ' + Math.ceil(c.left) + 's';
+  ui.chalBar.style.width = Math.max(0, (100 * c.left) / c.time) + '%';
+}
+function startChallenge() {
+  G.challenge = makeChallenge(G.n, G.chRnd);
+  ui.chal.className = 'show';
+  paintChallenge();
+  sfx.challenge();
+}
+function finishChallenge(ok) {
+  const c = G.challenge;
+  G.challenge = null;
+  G.chDone++;
+  G.chNext = nextChallengeAt(G.n, G.chDone, G.time);
+  ui.chal.className = 'show ' + (ok ? 'ok' : 'bad');
+  ui.chalT.textContent = ok ? '✅ Sfida superata!' : '⌛ Sfida scaduta';
+  ui.chalN.textContent = ok ? (c.reward.coins ? '+' + c.reward.coins + ' 🪙' : '+1 Aiuto') : '';
+  setTimeout(() => { if (!G.challenge) ui.chal.classList.remove('show'); }, 1800);
+  if (!ok) return;
+  if (c.reward.coins) profile.coins += c.reward.coins;
+  for (const [k, n] of Object.entries(c.reward.inv || {})) profile.inv[k] += n;
+  sfx.special();
+  saveProfile();
+  paintCoins();
+  refreshBoosters();
+}
+function chEvent(ev) {
+  const c = G && G.challenge;
+  if (!c) return;
+  challengeEvent(c, ev);
+  if (c.state === 'done') finishChallenge(true);
+  else paintChallenge();
+}
+function tickChallenge(dt) {
+  if (G.phase !== 'play') return;
+  if (!G.challenge) {
+    if (G.chNext != null && G.time >= G.chNext) startChallenge();
+    return;
+  }
+  challengeTick(G.challenge, dt);
+  if (G.challenge.state === 'failed') finishChallenge(false);
+  else paintChallenge();
+}
+
+// passeggero speciale salito a bordo: premio, scoperta nell'album
+function specialBoarded(p, v) {
+  const def = SPECIALS.find((x) => x.id === p.special);
+  if (!def) return;
+  const rw = def.reward;
+  if (rw.coins) profile.coins += rw.coins;
+  if (rw.points) { G.base += rw.points; paintScore(); }
+  for (const [k, n] of Object.entries(rw.inv || {})) profile.inv[k] += n;
+  floatText(def.ico + ' ' + def.desc, v.mesh.position, 'gold');
+  sfx.special();
+  const first = recordSpecial(profile, p.special);
+  const done = checkAlbum(profile);
+  if (first) toast('📖 Nuovo nell\'album: ' + def.name + '!');
+  if (done.length) toast('📖 Sezione completata: ' + done.map((k) => ALBUM_NAMES[k]).join(', ') + ' — premio!');
+  saveProfile();
+  paintCoins();
+  refreshBoosters();
+}
+
+// ---- collezione: vernici, cappelli, album ----
+function applySkin(id) {
+  const P = { standard: [0.4, 0, 0], lucida: [0.12, 0.3, 0], opaca: [0.95, 0, 0], neon: [0.35, 0, 0.45], caramella: [0.08, 0.15, 0.15] }[id] || [0.4, 0, 0];
+  for (const i in mats) {
+    const m = mats[i];
+    m.roughness = P[0];
+    m.metalness = P[1];
+    m.emissive.copy(m.color);
+    m.emissiveIntensity = P[2];
+  }
+}
+function applyHat(id) {
+  if (G) G.belt.setHat(hatFor(id));
+}
+function paintColl() {
+  const c = ensureColl(profile);
+  const prog = albumProgress(profile);
+  ui.clRows.innerHTML = '';
+  const section = (key, title) => {
+    const h = document.createElement('div');
+    h.className = 'dl-sec';
+    const r = ALBUM_REWARDS[key];
+    h.innerHTML = '<span>' + title + '</span><small>' + prog[key].have + '/' + prog[key].total + (c.album[key] ? ' · album completato ✓' : ' · premio: ' + (r.coins ? r.coins + ' monete' : '') + (r.inv ? ' + ' + Object.keys(r.inv).map((k) => BOOSTERS[k].name).join(', ') : '')) + '</small>';
+    ui.clRows.appendChild(h);
+  };
+  const row = (sw, name, desc, btnText, cls, disabled, fn, extraCls = '') => {
+    const d = document.createElement('div');
+    d.className = 'cl-row ' + extraCls;
+    d.innerHTML = '<span class="sw"' + (sw.startsWith('linear') ? ' style="background:' + sw + '"' : '') + '>' + (sw.startsWith('linear') ? '' : sw) + '</span><span class="nm">' + name + '<small>' + desc + '</small></span>';
+    if (btnText) {
+      const b = document.createElement('button');
+      b.textContent = btnText;
+      b.className = cls;
+      b.disabled = disabled;
+      b.onclick = fn;
+      d.appendChild(b);
+    }
+    ui.clRows.appendChild(d);
+  };
+  const item = (kind, it) => {
+    const own = c.own[it.id];
+    const cur = c[kind] === it.id;
+    const sw = kind === 'skin' ? it.swatch : it.ico;
+    if (own) row(sw, it.name, it.desc, cur ? 'In uso ✓' : 'Usa', 'eq', cur, () => { equipItem(profile, kind, it.id); if (kind === 'skin') applySkin(it.id); else applyHat(it.id); saveProfile(); sfx.coin(); paintColl(); });
+    else row(sw, it.name, it.desc, '🪙 ' + it.price, '', profile.coins < it.price, () => {
+      if (!buyItem(profile, kind, it.id)) return;
+      equipItem(profile, kind, it.id);
+      if (kind === 'skin') applySkin(it.id); else applyHat(it.id);
+      const done = checkAlbum(profile);
+      saveProfile(); sfx.coin(); paintCoins(); paintColl();
+      if (done.length) toast('📖 Sezione completata: ' + done.map((k) => ALBUM_NAMES[k]).join(', ') + ' — premio!');
+    });
+  };
+  section('skins', '🎨 Vernici dei veicoli');
+  SKINS.forEach((it) => item('skin', it));
+  section('hats', '🎩 Cappelli dei passeggeri');
+  HATS.forEach((it) => item('hat', it));
+  section('specials', '📖 Passeggeri speciali');
+  SPECIALS.forEach((sp) => {
+    const n = c.specials[sp.id] || 0;
+    row(sp.ico, n ? sp.name : '???', n ? sp.desc + ' · saliti: ' + n : 'Non ancora incontrato: li riconosci dal cimiero e dalla taglia grande', '', '', true, null, n ? 'sp' : 'sp unk');
+  });
+}
+let collPrevPause = false;
+function openColl() {
+  if (ui.coll.classList.contains('show')) return;
+  collPrevPause = paused;
+  paused = true;
+  audio.setPaused(true);
+  paintColl();
+  ui.coll.classList.add('show');
+}
+function closeColl() {
+  ui.coll.classList.remove('show');
+  paused = collPrevPause;
+  audio.setPaused(paused);
+  if (G) refreshBoosters();
+  if (G && G.phase === 'lost') showLose();
+}
+document.getElementById('coll-close').addEventListener('click', closeColl);
+ui.col.addEventListener('click', openColl);
 
 // ---- premi giornalieri e missioni ----
 function missionEvent(ev, amount = 1) {
@@ -1960,7 +2363,9 @@ const paintSnd = () => { sndBtn.textContent = audio.isMuted() ? '🔇' : '🔊';
 sndBtn.addEventListener('click', () => { audio.setMuted(!audio.isMuted()); paintSnd(); });
 paintSnd();
 document.getElementById('thm').addEventListener('click', () => {
-  applyTheme(themeName === 'rock' ? 'sakura' : 'rock');
+  // 🎸: palco rock forzato; di nuovo: tornano i mondi (cambiano ogni 20 livelli)
+  themeMode = themeMode === 'rock' ? 'auto' : 'rock';
+  localStorage.setItem(THEME_KEY, themeMode);
   if (G) startLevel(G.n); // ricostruisce plancia e anello con i colori del tema
 });
 // tocco su qualunque pulsante (tranne i booster, che hanno un loro suono)
@@ -2065,6 +2470,7 @@ function frame(now) {
 const params = new URLSearchParams(location.search);
 const startN = parseInt(params.get('level') || localStorage.getItem('trafficLevel') || '1', 10) || 1;
 applyTheme(themeName);
+applySkin(ensureColl(profile).skin);
 startLevel(startN);
 requestAnimationFrame(frame);
 paintMissionDot();
@@ -2078,7 +2484,8 @@ window.__game = {
   start: (n) => startLevel(n),
   pathClear: (id, occ) => isPathClear(G.vehicles[id], occ, G.level.cols, G.level.rows),
   audio,
-  applyTheme: (n) => { applyTheme(n); G && startLevel(G.n); },
+  applyTheme: (n) => { themeMode = n === 'sakura' ? 'auto' : n; G && startLevel(G.n); },
+  get theme() { return themeName; },
   profile,
   get inv() { return profile.inv; },
   refill: (n = 5) => { for (const k of BOOSTER_KEYS) profile.inv[k] = n; G && refreshBoosters(); },
@@ -2086,6 +2493,10 @@ window.__game = {
   solve: () => solve(liveState(), { ms: 600 }),
   confetti,
   openDaily,
+  openColl,
+  closeColl,
+  coll: () => ensureColl(profile),
+  get belt() { return G.belt; },
   closeDaily,
   claimDaily: claimDailyUi,
   claimMission: claimMissionUi,

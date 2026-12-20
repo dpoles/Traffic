@@ -198,6 +198,27 @@ export function createAudio(opts = {}) {
       tone({ type: 'sawtooth', f0: 1000, f1: 700, t: t + 0.22, dur: 0.22, vol: 0.08 });
       tone({ type: 'sawtooth', f0: 700, f1: 1000, t: t + 0.44, dur: 0.22, vol: 0.07 });
     },
+    // combo: arpeggio che sale con la serie
+    combo(n = 2) {
+      if (!live()) return;
+      const t = now();
+      const base = 72 + Math.min(n, 8) * 2;
+      [0, 4, 7, 12].forEach((m, i) => tone({ type: 'triangle', f0: hz(base + m), t: t + i * 0.05, dur: 0.22, vol: 0.12 }));
+    },
+    // passeggero speciale / sfida superata
+    special() {
+      if (!live()) return;
+      const t = now();
+      [79, 83, 86, 91, 95].forEach((m, i) => tone({ type: 'square', f0: hz(m), t: t + i * 0.07, dur: 0.18, vol: 0.07 }));
+      tone({ type: 'sine', f0: hz(103), t: t + 0.35, dur: 0.4, vol: 0.08 });
+    },
+    // nuova sfida a tempo
+    challenge() {
+      if (!live()) return;
+      const t = now();
+      tone({ type: 'sawtooth', f0: hz(76), t, dur: 0.1, vol: 0.08 });
+      tone({ type: 'sawtooth', f0: hz(83), t: t + 0.11, dur: 0.18, vol: 0.08 });
+    },
     // suggerimento
     hint() {
       if (!live()) return;

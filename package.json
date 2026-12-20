@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node test/missions.test.mjs && node test/levelgen.test.mjs"
+    "test": "node test/missions.test.mjs && node test/extras.test.mjs && node test/levelgen.test.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",

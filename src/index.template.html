@@ -131,6 +131,39 @@
   .rock .dl-sec { color: #ffd21f; }
   .rock .ms-row .bar { background: #3d3a4c; }
   .rock .ms-row .mt small { color: #ffd21f; }
+  /* sfide a tempo, combo, testi che salgono */
+  #chal { position: absolute; top: max(92px, calc(env(safe-area-inset-top) + 84px)); left: 50%; transform: translateX(-50%) translateY(-8px); width: 232px; padding: 5px 10px 6px; border-radius: 14px; background: rgba(255,179,0,.95); color: #3a2200; font: 800 12px "Trebuchet MS", system-ui, sans-serif; text-align: center; box-shadow: 0 3px 0 #8a5200; pointer-events: none; opacity: 0; transition: opacity .25s, transform .25s; z-index: 4; }
+  #chal.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #chal .t { display: flex; justify-content: space-between; gap: 6px; }
+  #chal .bar { height: 6px; margin-top: 4px; border-radius: 3px; background: rgba(58,34,0,.25); overflow: hidden; }
+  #chal .bar i { display: block; height: 100%; background: #3a2200; border-radius: 3px; }
+  #chal.ok { background: #4ade80; box-shadow: 0 3px 0 #0e7a37; color: #053b1a; }
+  #chal.bad { background: #ff6b6b; box-shadow: 0 3px 0 #8a1010; color: #fff; }
+  #combo { position: absolute; left: 0; right: 0; top: 36%; text-align: center; pointer-events: none; opacity: 0; font: 900 34px "Trebuchet MS", system-ui, sans-serif; color: #fff; text-shadow: 0 3px 0 rgba(60,20,110,.9), 0 0 12px rgba(0,0,0,.5); z-index: 5; }
+  #combo small { display: block; font-size: 15px; color: #ffe36a; }
+  #combo.show { animation: comboPop 1.1s ease-out forwards; }
+  @keyframes comboPop { 0% { opacity: 0; transform: scale(.5); } 15% { opacity: 1; transform: scale(1.15); } 30% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-20px); } }
+  #fx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 5; }
+  .ft { position: absolute; transform: translate(-50%, -50%); font: 900 20px "Trebuchet MS", system-ui, sans-serif; color: #fff; text-shadow: 0 2px 0 rgba(60,20,110,.9), 0 0 8px rgba(0,0,0,.45); white-space: nowrap; animation: floatUp 1.5s ease-out forwards; }
+  .ft.gold { color: #ffd21f; }
+  @keyframes floatUp { 0% { opacity: 0; margin-top: 10px; } 12% { opacity: 1; } 100% { opacity: 0; margin-top: -60px; } }
+  body.dark .chip2 { border: 1px solid #45e0ff; }
+  /* collezione */
+  #coll { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(30,20,60,.6); z-index: 7; }
+  #coll.show { display: flex; }
+  #coll .card { width: 94%; max-height: 92%; overflow-y: auto; padding: 14px 12px; }
+  #coll h2 { margin-bottom: 4px; }
+  .cl-row { display: flex; align-items: center; gap: 10px; text-align: left; padding: 7px 10px; margin-bottom: 6px; border-radius: 14px; background: #f3effa; color: #333; }
+  .cl-row .sw { width: 38px; height: 38px; border-radius: 12px; flex: none; display: flex; align-items: center; justify-content: center; font-size: 24px; box-shadow: inset 0 0 0 2px rgba(0,0,0,.12); }
+  .cl-row .nm { flex: 1; min-width: 0; font-size: 15px; font-weight: 900; line-height: 1.15; }
+  .cl-row .nm small { display: block; font-size: 12px; font-weight: 700; color: #777; }
+  .cl-row button { padding: 7px 10px; font-size: 14px; border-radius: 12px; min-width: 84px; border: none; font-weight: 800; color: #3a2200; background: linear-gradient(#ffd21f, #e08a00); box-shadow: 0 4px 0 #8a5200; cursor: pointer; }
+  .cl-row button.eq { color: #fff; background: linear-gradient(#4ade80, #16a34a); box-shadow: 0 4px 0 #0e7a37; }
+  .cl-row button:disabled { background: linear-gradient(#b7bccb, #8f95a8); box-shadow: 0 4px 0 #6c7288; color: #eef; cursor: default; }
+  .cl-row.sp.unk .sw { filter: grayscale(1) brightness(.6); }
+  .rock .cl-row, body.dark .cl-row { background: #2a2736; color: #ddd; }
+  .rock .cl-row .nm small, body.dark .cl-row .nm small { color: #9a98aa; }
+  body.dark .dl-sec, body.dark #coll .dl-sec { color: #ffd21f; }
   .boost.empty .count { background: #ff9d00; font-size: 15px; line-height: 17px; }
   .boost.empty { opacity: .92; }
   .rock .chip2 { background: rgba(20,18,30,.85); border: 1px solid #e0192f; }
@@ -191,8 +224,12 @@
   <div id="side">
     <button class="btn sm" id="snd" aria-label="Suono">🔊</button>
     <button class="btn sm" id="thm" aria-label="Tema">🎸</button>
+    <button class="btn sm" id="col" aria-label="Collezione">🎨</button>
     <button class="btn sm" id="mis" aria-label="Premi e missioni">🎁<i class="dot" id="mis-dot">1</i></button>
   </div>
+  <div id="chal"><div class="t"><span id="chal-t"></span><span id="chal-n"></span></div><div class="bar"><i id="chal-bar"></i></div></div>
+  <div id="combo"></div>
+  <div id="fx"></div>
   <div id="hint">Tocca un veicolo: se la strada è libera parte nella direzione della freccia e carica i passeggeri del suo colore.</div>
   <div id="aim"><div class="aim-t">Scegli il colore da eliminare</div><div id="aim-chips"></div></div>
   <div id="boosters">
@@ -213,6 +250,11 @@
     <div class="dl-sec"><span>Missioni di oggi</span><small id="ms-timer"></small></div>
     <div id="ms-rows"></div>
     <button class="alt" id="daily-close">Chiudi</button>
+  </div></div>
+  <div id="coll"><div class="card">
+    <h2>Collezione</h2>
+    <div id="cl-rows"></div>
+    <button class="alt" id="coll-close">Chiudi</button>
   </div></div>
   <div id="overlay"><div class="card"><h2 id="ov-title"></h2><p id="ov-text"></p><div id="ov-extra"></div><button id="ov-btn"></button></div></div>
   <canvas id="confetti"></canvas>
