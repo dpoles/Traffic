@@ -240,7 +240,7 @@ console.log(`OK: booster verificati su ${boosterChecks} livelli, suggerimenti su
   assert.ok(avg[1].greedy >= 0.95 && avg[1].random >= 0.9, 'Facile: deve essere facile');
   for (let st = 2; st <= 5; st++) assert.ok(avg[st].greedy <= avg[st - 1].greedy + 0.05, `la difficoltà d'istinto non cresce (${st})`);
   assert.ok(avg[3].random < avg[2].random + 0.02 && avg[4].random < avg[3].random + 0.05, 'a caso: non cresce la difficoltà');
-  assert.ok(avg[3].random <= 0.95 && avg[4].greedy <= 0.75 && avg[5].greedy <= 0.6, `d'istinto troppo facile ai livelli alti (${avg[3].greedy}, ${avg[4].greedy}, ${avg[5].greedy})`);
+  assert.ok(avg[3].random <= 0.95 && avg[4].greedy <= 0.65 && avg[5].greedy <= 0.4, `d'istinto troppo facile ai livelli alti (${avg[3].greedy}, ${avg[4].greedy}, ${avg[5].greedy})`);
   assert.ok(avg[4].random <= 0.4 && avg[5].random <= 0.2, 'Molto difficile/Estremo: a caso quasi mai');
   assert.ok(avg[5].smart >= 0.6 && avg[4].smart >= 0.6, 'Molto difficile/Estremo: deve restare risolvibile ragionando');
   console.log('OK: difficoltà reale crescente (misurata con giocatori simulati)');

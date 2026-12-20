@@ -82,6 +82,8 @@ export function levelConfig(n) {
     policeCount: kk >= 6 ? (kk >= 24 ? 2 : 1) : 0,
     // quanto spesso il nastro mette sull'anello passeggeri che ancora non si possono servire (vedi designRingBelt)
     trap: lin(0, 1, 3, 36),
+    // file di passeggeri dello stesso colore sul nastro (0 = mescolati, 1 = grossi blocchi)
+    blocky: lin(0, 0.9, 4, 30),
     // fasce di colore per profondità dei veicoli (1 = nessuna) e quota di colori "fuori fascia"
     bands: kk >= 20 ? 4 : kk >= 9 ? 3 : kk >= 4 ? 2 : 1,
     bandMix: Math.max(0, 0.4 - kk * 0.02),
@@ -160,6 +162,10 @@ export function freeVehicles(left, cols, rows) {
 //  - opts.parked / opts.ringStart: stato di partenza (per Mescola): veicoli già parcheggiati e passeggeri già sull'anello.
 export function designRingBelt(order, cols, rows, slots, rnd, opts = {}) {
   const trap = opts.trap ?? 0;
+  // blocchi: il nastro tende a ripetere lo stesso colore (file lunghe di un colore), così l'anello si riempie di blocchi e il
+  // veicolo giusto va tenuto pronto al momento giusto
+  const blocky = opts.blocky ?? 0;
+  let lastColor = -1;
   const parkedInit = opts.parked || [];
   const pool = {};
   const need = {};
@@ -201,14 +207,16 @@ export function designRingBelt(order, cols, rows, slots, rnd, opts = {}) {
     for (const e of s.parked) if (!e.wild) freeColors.add(e.color);
   };
   const pickWeighted = (cands) => {
+    const f = (c) => (c === lastColor ? 1 + blocky * 12 : 1);
     let t = 0;
-    for (const [, w] of cands) t += w;
+    for (const [c, w] of cands) t += w * f(c);
     let r = rnd() * t;
-    for (const [c, w] of cands) { r -= w; if (r <= 0) return c; }
+    for (const [c, w] of cands) { r -= w * f(c); if (r <= 0) return c; }
     return cands[cands.length - 1][0];
   };
   const inject = (c) => {
     belt.push(c);
+    lastColor = c;
     s.ring[c] = (s.ring[c] || 0) + 1;
     s.ringTotal++;
     leftPool[c]--;
@@ -255,6 +263,7 @@ export function designRingBelt(order, cols, rows, slots, rnd, opts = {}) {
     for (const c of pal) if (leftPool[c] > 0 && (freeSeats[c] || 0) - (s.ring[c] || 0) > 0) soon.push([c, freeSeats[c] - (s.ring[c] || 0)]);
     if (soon.length) return pickWeighted(soon);
     const any = pal.filter((c) => leftPool[c] > 0);
+    if (blocky > 0 && leftPool[lastColor] > 0 && rnd() < blocky) return lastColor;
     return any[Math.floor(rnd() * any.length)];
   };
   const settleDesign = (limit) => {
@@ -492,7 +501,7 @@ export function tryGenerate(n, seed) {
   }
 
   // Costruzione del nastro simulando la soluzione di progetto
-  const belt = designRingBelt(order.map((id) => placed[id]), cols, rows, SLOT_COUNT, rnd, { trap: cfg.trap, reserve: cfg.reserve });
+  const belt = designRingBelt(order.map((id) => placed[id]), cols, rows, SLOT_COUNT, rnd, { trap: cfg.trap, reserve: cfg.reserve, blocky: cfg.blocky });
   if (!belt) return null;
 
   return { n, seed, cols, rows, vehicles: placed, order, belt, ringShare: 1, targetVehicles: cfg.vehicles };
@@ -502,7 +511,7 @@ export function tryGenerate(n, seed) {
 // subito) e minime di chi ragiona (considera anche quali veicoli libera). Ai livelli alti l'istinto non basta: bisogna trovare la sequenza.
 export function difficultyTarget(n) {
   const { stars, hard } = difficultyOf(n);
-  const greedy = [1, 0.99, 0.85, 0.45, 0.2][stars - 1] * (hard && stars > 2 ? 0.8 : 1);
+  const greedy = [1, 0.99, 0.8, 0.4, 0.15][stars - 1] * (hard && stars > 2 ? 0.8 : 1);
   const smart = stars >= 3 ? 0.45 : 0;
   return { greedy, smart };
 }
@@ -553,7 +562,7 @@ function* generateSteps(n) {
   const shortlist = [];
   let fallback = null;
   let tries = 0;
-  const maxTries = target.greedy < 0.6 ? 90 : 14;
+  const maxTries = target.greedy < 0.6 ? 90 : 30;
   for (let i = 0; i < 400; i++) {
     yield;
     const lvl = tryGenerate(n, n * 7919 + i * 104729 + 17);
@@ -572,7 +581,7 @@ function* generateSteps(n) {
     lvl.measured = m;
     shortlist.push({ lvl, diff: miss(m) });
     if (shortlist.length > 12) { shortlist.sort((x, y) => x.diff - y.diff); shortlist.length = 4; }
-    if (miss(m) <= (target.greedy > 0.8 ? 0.1 : 0.03)) break;
+    if (miss(m) <= (target.greedy > 0.7 ? 0.07 : 0.03)) break;
     if (++tries >= maxTries) break;
   }
   if (!shortlist.length) return fallback;
