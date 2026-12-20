@@ -19,19 +19,34 @@ function prepare(st) {
   const cellOwner = new Map();
   vs.forEach((v, i) => { for (const [x, y] of vehicleCells(v)) cellOwner.set(x + ',' + y, i); });
   const vMask = vs.map(() => 0n); // veicoli da togliere prima che questo possa uscire
+  const hMask = vs.map(() => 0n); // quelli che non sono auto (l'ambulanza scavalca le auto)
+  const bMask = vs.map(() => 0n); // veicoli sulla strada in retromarcia (taxi)
   vs.forEach((v, i) => {
     for (const [x, y] of pathCells(v, st.cols, st.rows)) {
       const w = cellOwner.get(x + ',' + y);
-      if (w !== undefined && w !== i) vMask[i] |= bit[w];
+      if (w !== undefined && w !== i) { vMask[i] |= bit[w]; if (vs[w].type !== 'car') hMask[i] |= bit[w]; }
+    }
+    if (v.special === 'taxi') {
+      for (const [x, y] of pathCells({ ...v, dir: -v.dir }, st.cols, st.rows)) {
+        const w = cellOwner.get(x + ',' + y);
+        if (w !== undefined && w !== i) bMask[i] |= bit[w];
+      }
     }
   });
-  return { vs, bit, vMask };
+  return { vs, bit, vMask, hMask, bMask };
 }
 
 // veicolo libero dato lo stato (gone = veicoli già usciti); la polizia salta il traffico
 function isFree(P, i, gone) {
-  if (P.vs[i].special === 'police') return true;
-  return (P.vMask[i] & gone) === P.vMask[i];
+  const m = P.vMask[i];
+  if ((m & gone) === m) return true;
+  switch (P.vs[i].special) {
+    case 'police': return true;
+    case 'ambulance': return (P.hMask[i] & gone) === P.hMask[i];
+    case 'fire': { const rest = m & ~gone; return (rest & (rest - 1n)) === 0n; }
+    case 'taxi': return (P.bMask[i] & gone) === P.bMask[i];
+    default: return false;
+  }
 }
 
 function boardAll(s) {
@@ -159,5 +174,5 @@ export function explainMove(st, id) {
     if (j === i) continue;
     if (!isFree(P, j, 0n) && isFree(P, j, P.bit[i])) unlocks.push({ id: P.vs[j].id, color: P.vs[j].color, wild: !!P.vs[j].wild, onRing: P.vs[j].wild ? 0 : Math.min(P.vs[j].cap, ringCount[P.vs[j].color] || 0) });
   }
-  return { imm, full: imm >= v.cap, unlocks, police: v.special === 'police' };
+  return { imm, full: imm >= v.cap, unlocks, special: v.special };
 }

@@ -76,19 +76,23 @@ export function levelConfig(n) {
     // probabilità che un veicolo inserito debba bloccarne un altro: catene di dipendenze più lunghe
     blockBias: lin(0, 0.97, 3, 60),
     // probabilità che il nuovo veicolo chiuda l'uscita di veicoli che ora sono liberi (e che ne chiuda due): pochi veicoli liberi all'inizio
-    closeBias: lin(0, 0.6, 4, 24),
-    closeDeep: lin(0, 0.3, 8, 36),
+    closeBias: kk <= 16 ? lin(0, 1, 3, 16) : lin(1, 0.6, 16, 30),
+    closeDeep: kk <= 16 ? lin(0, 0.8, 6, 16) : lin(0.8, 0.3, 16, 30),
     // veicoli speciali: la polizia salta il traffico (dal livello ~7)
     policeCount: kk >= 6 ? (kk >= 24 ? 2 : 1) : 0,
+    // ambulanza (passa sopra le auto), taxi (retromarcia), autopompa (scavalca un veicolo)
+    ambulanceCount: kk >= 10 ? (kk >= 40 ? 2 : 1) : 0,
+    taxiCount: kk >= 14 ? (kk >= 32 ? 2 : 1) : 0,
+    fireCount: kk >= 20 ? (kk >= 50 ? 2 : 1) : 0,
     // quanto spesso il nastro mette sull'anello passeggeri che ancora non si possono servire (vedi designRingBelt)
-    trap: lin(0, 1, 3, 36),
+    trap: lin(0, 1, 3, 24),
     // file di passeggeri dello stesso colore sul nastro (0 = mescolati, 1 = grossi blocchi)
-    blocky: lin(0, 0.9, 4, 30),
+    blocky: lin(0, 0.9, 3, 20),
     // fasce di colore per profondità dei veicoli (1 = nessuna) e quota di colori "fuori fascia"
     bands: kk >= 20 ? 4 : kk >= 9 ? 3 : kk >= 4 ? 2 : 1,
     bandMix: Math.max(0, 0.4 - kk * 0.02),
     // passeggeri "utili" che il nastro tiene sempre in circolo per i veicoli parcheggiati: ai livelli alti l'anello è quasi tutto zavorra
-    reserve: Math.round(lin(30, 10, 0, 44)),
+    reserve: Math.round(lin(24, 8, 0, 20)),
     hard,
   };
   return cfg;
@@ -147,10 +151,29 @@ export function isPathClear(v, occ, cols, rows) {
   return true;
 }
 
-// veicoli che si possono toccare ora (stessa regola del gioco: la polizia salta i veicoli)
+// Come può uscire un veicolo dalla griglia (occ: cella -> id, getV: id -> veicolo). Restituisce null se è bloccato, altrimenti
+// { rev: esce in retromarcia, jump: scavalca altri veicoli }. Regole dei veicoli speciali (aggiungono solo opzioni):
+//  - polizia: salta qualunque traffico;  - ambulanza (furgone): passa sopra le sole AUTO;
+//  - autopompa (camion): scavalca al massimo UN veicolo;  - taxi (auto): se davanti è bloccato esce in retromarcia.
+export function exitPlan(v, occ, getV, cols, rows) {
+  const blk = new Set();
+  for (const [x, y] of pathCells(v, cols, rows)) { const id = occ.get(x + ',' + y); if (id !== undefined) blk.add(id); }
+  if (!blk.size) return { rev: false, jump: false };
+  switch (v.special) {
+    case 'police': return { rev: false, jump: true };
+    case 'ambulance': if ([...blk].every((id) => getV(id)?.type === 'car')) return { rev: false, jump: true }; break;
+    case 'fire': if (blk.size <= 1) return { rev: false, jump: true }; break;
+    case 'taxi': if (pathCells({ ...v, dir: -v.dir }, cols, rows).every(([x, y]) => !occ.has(x + ',' + y))) return { rev: true, jump: false }; break;
+    default:
+  }
+  return null;
+}
+
+// veicoli che si possono toccare ora (stessa regola del gioco, compresi i veicoli speciali)
 export function freeVehicles(left, cols, rows) {
   const occ = buildOccupancy(left);
-  return left.filter((v) => v.special === 'police' || isPathClear(v, occ, cols, rows));
+  const byId = new Map(left.map((v) => [v.id, v]));
+  return left.filter((v) => exitPlan(v, occ, (id) => byId.get(id), cols, rows));
 }
 
 // Progetta il nastro con le regole REALI (anello da RING_CAP posti che si riempie dai rami, vedi ringmodel.js) in modo che
@@ -464,6 +487,9 @@ export function tryGenerate(n, seed) {
     for (let i = 0; i < n && c.length; i++) c.splice(Math.floor(rnd() * c.length), 1)[0].special = tag;
   };
   pick('car', cfg.policeCount, 'police');
+  pick('van', cfg.ambulanceCount, 'ambulance');
+  pick('car', cfg.taxiCount, 'taxi');
+  pick('truck', cfg.fireCount, 'fire');
 
   // Colori. Livelli bassi: distribuzione bilanciata a caso. Livelli alti: i colori seguono la "profondità" del veicolo
   // (quante mosse servono prima che possa uscire): i veicoli subito liberi hanno colori diversi da quelli che si sbloccano dopo.
@@ -511,7 +537,7 @@ export function tryGenerate(n, seed) {
 // subito) e minime di chi ragiona (considera anche quali veicoli libera). Ai livelli alti l'istinto non basta: bisogna trovare la sequenza.
 export function difficultyTarget(n) {
   const { stars, hard } = difficultyOf(n);
-  const greedy = [1, 0.99, 0.8, 0.4, 0.15][stars - 1] * (hard && stars > 2 ? 0.8 : 1);
+  const greedy = [1, 0.99, 0.7, 0.35, 0.1][stars - 1] * (hard && stars > 2 ? 0.8 : 1);
   const smart = stars >= 3 ? 0.45 : 0;
   return { greedy, smart };
 }
@@ -562,8 +588,8 @@ function* generateSteps(n) {
   const shortlist = [];
   let fallback = null;
   let tries = 0;
-  const maxTries = target.greedy < 0.6 ? 90 : 30;
-  for (let i = 0; i < 400; i++) {
+  const maxTries = target.greedy < 0.6 ? 120 : target.greedy < 0.9 ? 70 : 14;
+  for (let i = 0; i < 500; i++) {
     yield;
     const lvl = tryGenerate(n, n * 7919 + i * 104729 + 17);
     if (!lvl) continue;

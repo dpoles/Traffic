@@ -188,12 +188,18 @@ function car(P, body, L, W, variant, mats, wild, special) {
     P.box(0.22, 0.11, 0.36, 0.04, M.sirenB, rx, topY + 0.09, 0.21);
     P.box(0.14, 0.014, 0.5, 0.005, M.white, 0.28 * L, 0.447, 0);
   }
+  if (special === 'taxi') {
+    // taxi: fascia a scacchi sulle fiancate e insegna luminosa sul tetto
+    for (const z of [-1, 1]) for (let k = 0; k < 9; k++) P.box(L * 0.075, 0.045, 0.012, 0.003, k % 2 ? M.white : M.dark, (-0.34 + k * 0.075) * L, 0.35, z * (W / 2 + 0.008));
+    P.box(0.3, 0.1, 0.24, 0.03, M.amber, -0.07 * L, topY + 0.07, 0);
+    P.box(0.34, 0.03, 0.28, 0.01, M.dark, -0.07 * L, topY + 0.015, 0);
+  }
   for (const sx of [-0.3, 0.3]) for (const sz of [-1, 1]) P.wheel(sx * L, sz * (W / 2 - 0.01), wy);
   if (wild) rainbow(P, mats, 0, 0.29, L * 0.86, W, -0.34 * L, topY, 1, -0.07 * L, L * 0.34, topY - 0.0);
   return topY;
 }
 
-function van(P, body, L, W, mats, wild) {
+function van(P, body, L, W, mats, wild, special) {
   P.box(L * 0.97, 0.12, W * 0.86, 0.04, M.trim, 0, 0.2, 0);
   P.box(0.7 * L, 0.9, W, 0.14, body, -0.15 * L, 0.6, 0); // vano di carico + abitacolo
   P.box(0.32 * L, 0.46, W * 0.97, 0.12, body, 0.34 * L, 0.37, 0); // cofano
@@ -226,6 +232,17 @@ function van(P, body, L, W, mats, wild) {
   }
   for (const sx of [-0.31, 0.32]) for (const sz of [-1, 1]) P.wheel(sx * L, sz * (W / 2 - 0.01), 0.19);
   if (wild) rainbow(P, mats, -0.15 * L, 0.4, 0.7 * L, W, -0.4 * L, 1.1, 1, -0.1 * L, 0.5 * L, 1.052);
+  if (special === 'ambulance') {
+    // ambulanza: barra di lampeggianti sul tetto e croce rossa su fondo bianco sulle fiancate
+    P.box(0.2, 0.05, 0.74, 0.02, M.dark, 0.12 * L, 1.1, 0);
+    P.box(0.18, 0.1, 0.34, 0.04, M.sirenR, 0.12 * L, 1.18, -0.2);
+    P.box(0.18, 0.1, 0.34, 0.04, M.sirenB, 0.12 * L, 1.18, 0.2);
+    for (const z of [-1, 1]) {
+      P.box(0.4, 0.4, 0.014, 0.004, M.white, -0.18 * L, 0.66, z * (W / 2 + 0.03));
+      P.box(0.26, 0.075, 0.016, 0.004, M.tail, -0.18 * L, 0.66, z * (W / 2 + 0.036));
+      P.box(0.075, 0.26, 0.016, 0.004, M.tail, -0.18 * L, 0.66, z * (W / 2 + 0.036));
+    }
+  }
   return 1.1;
 }
 
@@ -264,7 +281,7 @@ function coach(P, body, L, W, mats, wild) {
   return 1.15;
 }
 
-function truck(P, body, L, W, mats, wild) {
+function truck(P, body, L, W, mats, wild, special) {
   const cabL = L * 0.27;
   const cx = L / 2 - cabL / 2;
   P.box(L * 0.98, 0.14, W * 0.88, 0.04, M.trim, 0, 0.24, 0); // telaio
@@ -297,6 +314,15 @@ function truck(P, body, L, W, mats, wild) {
   }
   for (const sx of [0.36, -0.24, -0.35]) for (const sz of [-1, 1]) P.wheel(sx * L, sz * (W / 2 - 0.01), 0.2);
   if (wild) rainbow(P, mats, bx, 0.8, boxL * 0.9, W + 0.04, bx - 0.4, 1.4, 1.2, bx + 0.3, boxL * 0.5, 1.395);
+  if (special === 'fire') {
+    // autopompa: scala sul cassone, lampeggianti sulla cabina, manichetta arrotolata sulla fiancata
+    for (const z of [-0.2, 0.2]) P.box(boxL * 0.92, 0.05, 0.05, 0.015, M.chrome, bx, 1.47, z);
+    for (let x = -boxL * 0.42; x < boxL * 0.44; x += 0.26) P.box(0.035, 0.035, 0.44, 0.01, M.chrome, bx + x, 1.47, 0);
+    P.box(0.16, 0.06, 0.7, 0.02, M.dark, cx - 0.02, 1.26, 0);
+    P.box(0.14, 0.1, 0.3, 0.04, M.sirenR, cx - 0.02, 1.34, -0.2);
+    P.box(0.14, 0.1, 0.3, 0.04, M.sirenB, cx - 0.02, 1.34, 0.2);
+    for (const z of [-1, 1]) P.cyl(0.17, 0.17, 0.1, M.white, bx, 0.9, z * (W / 2 + 0.06), Math.PI / 2, 0, 0, 14);
+  }
   return 1.4;
 }
 
@@ -310,9 +336,9 @@ export function buildVehicleBody(v, mats) {
   let topY;
   switch (v.type) {
     case 'moto': topY = moto(P, body, L); break;
-    case 'van': topY = van(P, body, L, W, mats, v.wild); break;
+    case 'van': topY = van(P, body, L, W, mats, v.wild, v.special); break;
     case 'coach': topY = coach(P, body, L, W, mats, v.wild); break;
-    case 'truck': topY = truck(P, body, L, W, mats, v.wild); break;
+    case 'truck': topY = truck(P, body, L, W, mats, v.wild, v.special); break;
     default: topY = car(P, body, L, W, v.id % 3, mats, v.wild, v.special);
   }
   P.build(g, v.id);

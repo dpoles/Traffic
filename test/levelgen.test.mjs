@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { difficultyOf, generateLevel as generateLevelRaw, buildOccupancy, isPathClear, pathCells, vehicleCells, SLOT_COUNT, freeVehicles } from '../src/levelgen.js';
+import { difficultyOf, generateLevel as generateLevelRaw, buildOccupancy, exitPlan, isPathClear, pathCells, vehicleCells, SLOT_COUNT, freeVehicles } from '../src/levelgen.js';
 import { playPlan, measure, makeRingState, settle, parkVehicle } from '../src/ringsim.js';
 import { solve } from '../src/solver.js';
 
@@ -65,13 +65,36 @@ for (let n = 1; n <= 60; n++) {
   assert.equal(lvl.obstacles, undefined, `L${n}: gli ostacoli non esistono più`);
   if (lvl.vehicles.some((v) => v.special === 'police')) policeLevels++;
   for (const v of lvl.vehicles) {
-    if (v.special === 'police') assert.equal(v.type, 'car');
-    assert.ok(v.special === undefined || v.special === 'police', `L${n}: veicolo speciale sconosciuto`);
+    const want = { police: 'car', taxi: 'car', ambulance: 'van', fire: 'truck' };
+    if (v.special) assert.equal(v.type, want[v.special], `L${n}: ${v.special} sul tipo sbagliato`);
+    assert.ok(v.special === undefined || want[v.special], `L${n}: veicolo speciale sconosciuto`);
     if (v.special) assert.ok(!v.wild, `L${n}: speciale e jolly insieme`);
   }
 }
 assert.ok(policeLevels > 40, `polizia rara: ${policeLevels}`);
 console.log(`OK: polizia in ${policeLevels} livelli`);
+{
+  const seen = {};
+  for (let n = 1; n <= 60; n++) for (const v of generateLevel(n).vehicles) if (v.special) (seen[v.special] ||= []).push(n);
+  for (const [k, from] of Object.entries({ police: 5, ambulance: 10, taxi: 15, fire: 20 })) {
+    assert.ok(seen[k] && seen[k].length > 20, `${k}: troppo rari (${seen[k]?.length})`);
+    assert.ok(Math.min(...seen[k]) >= from, `${k}: compare troppo presto (${Math.min(...seen[k])})`);
+  }
+  // regole di uscita dei veicoli speciali
+  const mk = (id, type, x, y, horiz, dir, special) => ({ id, type, len: type === 'car' ? 2 : type === 'van' ? 3 : 4, cap: 4, horiz, dir, x, y, color: 0, special });
+  const test = (vs, id) => { const occ = buildOccupancy(vs); const byId = new Map(vs.map((v) => [v.id, v])); return exitPlan(byId.get(id), occ, (i) => byId.get(i), 9, 9); };
+  const blockCar = mk(1, 'car', 5, 0, false, 1);
+  const blockVan = mk(2, 'van', 5, 0, false, 1);
+  assert.ok(blockVan.len === 3);
+  assert.equal(test([mk(0, 'van', 0, 0, true, 1), blockCar], 0), null, 'furgone normale bloccato');
+  assert.deepEqual(test([mk(0, 'van', 0, 0, true, 1, 'ambulance'), blockCar], 0), { rev: false, jump: true }, 'ambulanza sopra un\'auto');
+  assert.equal(test([mk(0, 'van', 0, 0, true, 1, 'ambulance'), blockVan], 0), null, 'ambulanza non scavalca un furgone');
+  assert.deepEqual(test([mk(0, 'truck', 0, 0, true, 1, 'fire'), blockVan], 0), { rev: false, jump: true }, 'autopompa scavalca uno');
+  assert.equal(test([mk(0, 'truck', 0, 0, true, 1, 'fire'), blockVan, mk(3, 'car', 7, 0, false, 1)], 0), null, 'autopompa non scavalca due');
+  assert.deepEqual(test([mk(0, 'car', 3, 0, true, 1, 'taxi'), blockCar], 0), { rev: true, jump: false }, 'taxi in retromarcia');
+  assert.equal(test([mk(0, 'car', 3, 0, true, 1, 'taxi'), blockCar, mk(4, 'car', 1, 0, false, 1)], 0), null, 'taxi bloccato da entrambi i lati');
+  console.log('OK: veicoli speciali (polizia, ambulanza, taxi, autopompa)');
+}
 
 
 // ---- Booster: Mescola (designRingBelt da stato parziale) e Disporre (rearrange), suggerimento (solve) ----
@@ -240,7 +263,7 @@ console.log(`OK: booster verificati su ${boosterChecks} livelli, suggerimenti su
   assert.ok(avg[1].greedy >= 0.95 && avg[1].random >= 0.9, 'Facile: deve essere facile');
   for (let st = 2; st <= 5; st++) assert.ok(avg[st].greedy <= avg[st - 1].greedy + 0.05, `la difficoltà d'istinto non cresce (${st})`);
   assert.ok(avg[3].random < avg[2].random + 0.02 && avg[4].random < avg[3].random + 0.05, 'a caso: non cresce la difficoltà');
-  assert.ok(avg[3].random <= 0.95 && avg[4].greedy <= 0.65 && avg[5].greedy <= 0.4, `d'istinto troppo facile ai livelli alti (${avg[3].greedy}, ${avg[4].greedy}, ${avg[5].greedy})`);
+  assert.ok(avg[3].random <= 0.8 && avg[3].greedy <= 0.97 && avg[4].greedy <= 0.7 && avg[5].greedy <= 0.5, `d'istinto troppo facile ai livelli alti (${avg[3].greedy}, ${avg[4].greedy}, ${avg[5].greedy})`);
   assert.ok(avg[4].random <= 0.4 && avg[5].random <= 0.2, 'Molto difficile/Estremo: a caso quasi mai');
   assert.ok(avg[5].smart >= 0.6 && avg[4].smart >= 0.6, 'Molto difficile/Estremo: deve restare risolvibile ragionando');
   console.log('OK: difficoltà reale crescente (misurata con giocatori simulati)');

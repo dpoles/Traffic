@@ -19,6 +19,7 @@ import {
   buildOccupancy,
   pathCells,
   isPathClear,
+  exitPlan,
   vehicleCells,
   vehicleDir,
 } from './levelgen.js';
@@ -262,6 +263,17 @@ function makeVehicleMesh(v) {
   arrow.scale.setScalar(isTruck ? 1.15 : isBig ? 1.25 : isMoto ? 0.7 : 0.95);
   arrow.userData.vehicleId = v.id;
   g.add(arrow);
+  if (v.special === 'taxi') {
+    // il taxi può uscire anche in retromarcia: freccia doppia
+    const back = arrow.clone();
+    back.rotation.y = Math.PI;
+    back.position.x = -arrow.position.x - 0.14 * L;
+    arrow.position.x += 0.3 * L;
+    back.position.x = arrow.position.x - 0.6 * L;
+    back.userData.vehicleId = v.id;
+    g.add(back);
+    arrow.userData.twin = back;
+  }
 
   // contatore dei passeggeri ancora da caricare (come nel gioco originale)
   const badge = makeBadge(v.wild ? null : MAT_HEX(v.color));
@@ -824,6 +836,9 @@ function startLevel(n) {
   paintCoins();
   const notes = [];
   if (vehicles.some((v) => v.special === 'police')) notes.push('🚓 La polizia salta il traffico');
+  if (vehicles.some((v) => v.special === 'ambulance')) notes.push('🚑 L\'ambulanza passa sopra le auto');
+  if (vehicles.some((v) => v.special === 'taxi')) notes.push('🚕 Il taxi esce anche in retromarcia');
+  if (vehicles.some((v) => v.special === 'fire')) notes.push('🚒 L\'autopompa scavalca un veicolo');
   showBanner(n, G.diff, notes);
   ui.overlay.classList.remove('show');
   ui.hint.textContent = HINT_DEFAULT;
@@ -946,17 +961,13 @@ function tapVehicle(id) {
   if (!v || v.state !== 'grid' || G.phase !== 'play' || G.arrangeT > 0) return false;
   const slotIndex = freeSlot();
   const { cols, rows } = G.level;
-  const normal = isPathClear(v, G.occ, cols, rows);
-  let free = normal;
-  v.jump = false;
-  if (!normal && v.special === 'police') {
-    // la polizia salta le auto che le sbarrano la strada
-    free = true;
-    v.jump = true;
-  }
+  const plan = exitPlan(v, G.occ, (i) => G.vehicles[i], cols, rows);
+  const free = !!plan;
+  v.jump = !!plan && plan.jump;
   if (!free || slotIndex < 0) {
     v.shake = 0.35;
     v.mesh.userData.arrow.material = arrowBadMat;
+    if (v.mesh.userData.arrow.userData.twin) v.mesh.userData.arrow.userData.twin.material = arrowBadMat;
     if (!free) G.mistakes++; // conta solo i tocchi su veicoli bloccati (non quelli a slot pieni)
     sfx.bad();
     return false;
@@ -964,13 +975,18 @@ function tapVehicle(id) {
   sfx.tap();
   ui.hint.classList.remove('show');
   for (const [x, y] of vehicleCells(v)) G.occ.delete(x + ',' + y);
-  if (v.special === 'police') sfx.siren();
+  if (v.jump || (v.special && v.special !== 'taxi')) sfx.siren();
+  if (plan.rev) {
+    // taxi in retromarcia: si inverte il senso di marcia (l'animazione lo fa girare)
+    v.dir = -v.dir;
+    spawnSmoke(v.base.x, v.base.z, 5, 1);
+  }
   v.slot = slotIndex;
   v.seq = G.seqCounter++;
   G.slots[slotIndex] = v;
   if (G.hintId === v.id) G.hintT = 0;
   startDrive(v, slotIndex);
-  if (v.jump) missionEvent('police');
+  if (v.jump && v.special === 'police') missionEvent('police');
   return true;
 }
 
@@ -1126,6 +1142,7 @@ function update(dt) {
         v.heading = Math.PI / 2 + SLOT_ROT; // frontale verso il nastro (−z), inclinato come lo slot
         m.rotation.y = v.heading;
         m.userData.arrow.visible = false;
+        if (m.userData.arrow.userData.twin) m.userData.arrow.userData.twin.visible = false;
         m.userData.badge.sprite.visible = true;
         // il contatore resta della stessa dimensione sullo schermo anche sui veicoli lunghi, che da parcheggiati si rimpiccioliscono
         m.userData.badge.sprite.scale.set(1.25 / v.psc, 0.83 / v.psc, 1);
@@ -1181,6 +1198,7 @@ function update(dt) {
         if (v.shake <= 0) {
           m.position.copy(v.base);
           m.userData.arrow.material = arrowMat;
+          if (m.userData.arrow.userData.twin) m.userData.arrow.userData.twin.material = arrowMat;
         }
       }
     }
@@ -1734,6 +1752,7 @@ function useArrange() {
     v.base = gridToWorld(nb);
     v.shake = 0;
     v.mesh.userData.arrow.material = arrowMat;
+    if (v.mesh.userData.arrow.userData.twin) v.mesh.userData.arrow.userData.twin.material = arrowMat;
   }
   G.occ = buildOccupancy(G.vehicles.filter((v) => v.state === 'grid'));
   G.hintT = 0;
