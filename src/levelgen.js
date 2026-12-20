@@ -59,22 +59,25 @@ export function levelConfig(n) {
   const kk = k + (hard ? 2 : 0); // i livelli duri pesano come due livelli più avanti
   const lin = (a, b, k0, k1) => a + (b - a) * Math.min(1, Math.max(0, (kk - k0) / (k1 - k0)));
   const cfg = {
-    // griglia al massimo 9×9: i veicoli restano grandi come nel gioco originale e riempiono la larghezza dello schermo
-    cols: Math.min(9, 5 + Math.floor(kk / 4)),
-    rows: Math.min(9, 6 + Math.floor(kk / 4)),
-    vehicles: Math.min(36, 8 + Math.round(kk * 2.4)),
+    // la griglia cresce con i livelli (fino a 11×11, sempre nello stesso ingombro: le celle si rimpiccioliscono un poco)
+    cols: Math.min(11, 5 + Math.floor(kk / 4)),
+    rows: Math.min(11, 5 + Math.floor(kk / 4)) + (5 + Math.floor(kk / 4) < 8 ? 1 : 5 + Math.floor(kk / 4) === 8 ? 1 : 0),
+    // veicoli da usare: sempre di più avanzando (8 al primo livello, ~34 al livello 27, poi sale piano fino a 38: è quanto ne entra
+    // in una griglia 11×11 lasciando pochi veicoli liberi all'inizio)
+    vehicles: Math.min(38, Math.round(8 + Math.min(kk, 26) + Math.max(0, kk - 26) * 0.2)),
     colors: Math.min(COLORS.length, 3 + Math.floor(kk / 2)),
     vanRatio: Math.min(0.4, 0.2 + kk * 0.02),
     // veicoli jolly (dal livello 8): raccolgono i passeggeri di qualunque colore
     wildCount: kk >= 7 ? Math.min(3, 1 + Math.floor((kk - 7) / 14)) : 0,
     coachRatio: kk >= 5 ? lin(0.04, 0.2, 5, 60) : 0,
     truckRatio: kk >= 9 ? lin(0.03, 0.18, 9, 70) : 0,
-    capMul: Math.min(1.7, 0.8 + kk * 0.03),
+    // capienza dei veicoli: sale nei primi livelli, poi scende un poco perché i veicoli sono tanti e la partita non si allunghi troppo
+    capMul: Math.max(0.8, Math.min(1.1, 0.8 + kk * 0.03) - Math.max(0, kk - 24) * 0.008),
     // probabilità che un veicolo inserito debba bloccarne un altro: catene di dipendenze più lunghe
     blockBias: lin(0, 0.97, 3, 60),
     // probabilità che il nuovo veicolo chiuda l'uscita di veicoli che ora sono liberi (e che ne chiuda due): pochi veicoli liberi all'inizio
-    closeBias: lin(0, 1, 4, 24),
-    closeDeep: lin(0, 0.8, 8, 36),
+    closeBias: lin(0, 0.6, 4, 24),
+    closeDeep: lin(0, 0.3, 8, 36),
     // veicoli speciali: la polizia salta il traffico (dal livello ~7)
     policeCount: kk >= 6 ? (kk >= 24 ? 2 : 1) : 0,
     // quanto spesso il nastro mette sull'anello passeggeri che ancora non si possono servire (vedi designRingBelt)
@@ -505,41 +508,84 @@ export function difficultyTarget(n) {
 }
 
 const levelCache = new Map();
-export function generateLevel(n) {
-  if (levelCache.has(n)) return levelCache.get(n);
-  const lvl = generateLevelUncached(n);
+function remember(n, lvl) {
   if (levelCache.size > 60) levelCache.delete(levelCache.keys().next().value);
   levelCache.set(n, lvl);
   return lvl;
 }
+const pending = new Map(); // generatori già avviati (un livello in preparazione in background può essere finito subito se serve)
+export function generateLevel(n) {
+  if (levelCache.has(n)) return levelCache.get(n);
+  const it = pending.get(n) || generateSteps(n);
+  pending.delete(n);
+  let r;
+  do r = it.next(); while (!r.done);
+  return remember(n, r.value);
+}
+// Prepara il livello a piccoli passi (un candidato alla volta) senza bloccare il gioco; `done` riceve il livello (o null).
+// Restituisce la funzione che annulla la preparazione.
+export function generateLevelAsync(n, done) {
+  if (levelCache.has(n)) { done(levelCache.get(n)); return () => {}; }
+  const it = pending.get(n) || generateSteps(n);
+  pending.set(n, it);
+  let t = 0, dead = false;
+  const pump = () => {
+    if (dead) return;
+    if (levelCache.has(n)) { done(levelCache.get(n)); return; } // nel frattempo il livello è servito subito
+    const t0 = Date.now();
+    try {
+      let r;
+      do r = it.next(); while (!r.done && Date.now() - t0 < 12);
+      if (r.done) { pending.delete(n); done(remember(n, r.value)); return; }
+    } catch (e) { pending.delete(n); done(null); return; }
+    t = setTimeout(pump, 0);
+  };
+  t = setTimeout(pump, 0);
+  return () => { dead = true; clearTimeout(t); };
+}
 
-function generateLevelUncached(n) {
-  let best = null, bestScore = Infinity, fallback = null;
+// Il livello si cerca per tentativi: è un generatore che cede il controllo dopo ogni candidato, così il gioco può prepararlo
+// in background (generateLevelAsync) senza bloccare l'animazione; generateLevel lo esegue tutto subito.
+function* generateSteps(n) {
   const target = difficultyTarget(n);
   const check = target.greedy < 1 || target.smart > 0;
+  const miss = (m) => Math.max(0, m.greedy - target.greedy) + Math.max(0, target.smart - m.smart) * 2;
+  const shortlist = [];
+  let fallback = null;
   let tries = 0;
-  for (let i = 0; i < 160; i++) {
+  const maxTries = target.greedy < 0.6 ? 90 : 14;
+  for (let i = 0; i < 400; i++) {
+    yield;
     const lvl = tryGenerate(n, n * 7919 + i * 104729 + 17);
     if (!lvl) continue;
     if (!playPlan(lvl)) continue;
-    // durata stimata (giri dell'anello): i livelli non devono trascinarsi per minuti
-    const okShape = lvl.vehicles.length >= Math.min(lvl.targetVehicles * 0.6, 20) && planSeconds(lvl) <= 600;
+    // durata stimata (giri dell'anello): i livelli non devono trascinarsi per minuti; e devono avere (quasi) tutti i veicoli previsti
+    const okShape = lvl.vehicles.length >= lvl.targetVehicles * 0.85 && planSeconds(lvl) <= 600;
     if (!okShape) {
       if (!fallback || lvl.vehicles.length > fallback.vehicles.length) fallback = lvl;
       continue;
     }
-    let diff = 0;
-    if (check) {
-      const m = measureFast(lvl, mulberry32, 20, n * 31 + i, target.greedy);
-      if (m.skipped) { m.smart = 1; }
-      lvl.measured = m;
-      // quanto si discosta dal bersaglio: troppo facile per l'istinto, o troppo difficile anche per chi ragiona
-      diff = Math.max(0, m.greedy - target.greedy) + Math.max(0, target.smart - m.smart) * 2;
-    }
-    const score = diff - lvl.vehicles.length * 0.01;
-    if (score < bestScore) { best = lvl; bestScore = score; }
-    if (diff <= (target.greedy > 0.8 ? 0.1 : 0.03)) break;
-    if (++tries >= (target.greedy < 0.6 ? 24 : 12)) break;
+    if (!check) return lvl;
+    // prima misura rapida (poche partite simulate): serve a scartare i livelli troppo facili
+    const m = measureFast(lvl, mulberry32, 20, n * 31 + i, target.greedy);
+    if (m.skipped) m.smart = 1;
+    lvl.measured = m;
+    shortlist.push({ lvl, diff: miss(m) });
+    if (shortlist.length > 12) { shortlist.sort((x, y) => x.diff - y.diff); shortlist.length = 4; }
+    if (miss(m) <= (target.greedy > 0.8 ? 0.1 : 0.03)) break;
+    if (++tries >= maxTries) break;
   }
-  return best || fallback;
+  if (!shortlist.length) return fallback;
+  // i migliori candidati si misurano di nuovo con più partite (la prima misura è rumorosa e favorisce i "fortunati")
+  shortlist.sort((x, y) => x.diff - y.diff);
+  let best = null, bestScore = Infinity;
+  for (const { lvl } of shortlist.slice(0, 3)) {
+    yield;
+    const m = measureFast(lvl, mulberry32, 40, n * 57 + lvl.seed, target.greedy);
+    if (m.skipped) m.smart = 1;
+    lvl.measured = m;
+    const score = miss(m) - lvl.vehicles.length * 0.01;
+    if (score < bestScore) { best = lvl; bestScore = score; }
+  }
+  return best;
 }

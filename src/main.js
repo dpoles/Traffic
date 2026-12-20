@@ -9,6 +9,7 @@ import {
   COLORS,
   SLOT_COUNT,
   generateLevel,
+  generateLevelAsync,
   designRingBelt,
   computeRemovalOrder,
   rearrange,
@@ -710,9 +711,11 @@ function recount() {
 
 // il livello successivo si prepara in anticipo, mentre si gioca: così «Avanti» parte subito
 let prefetchT = 0;
+let prefetchCancel = null;
 function prefetchNext(n) {
   clearTimeout(prefetchT);
-  prefetchT = setTimeout(() => { try { generateLevel(n + 1); } catch (e) { /* si genererà al momento */ } }, 2500);
+  if (prefetchCancel) prefetchCancel();
+  prefetchT = setTimeout(() => { prefetchCancel = generateLevelAsync(n + 1, () => { prefetchCancel = null; }); }, 2500);
 }
 
 function startLevel(n) {
