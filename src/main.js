@@ -1029,6 +1029,8 @@ function startLevel(n) {
     loseTimer: 0,
     pops: [],
     time: 0,
+    clock: 0, // tempo del giocatore (sfide, combo, bonus tempo): vedi update
+    rt: 0, // tempo reale trascorso (lampeggi e pulsazioni non accelerano)
     combo: 0,
     bestCombo: 0,
     lastDepart: -99,
@@ -1312,25 +1314,44 @@ function popVehicle(v) {
   v.pop = 0.28;
 }
 
-function update(dt) {
+// c'è un passeggero sull'anello che può salire su uno dei veicoli nello slot?
+function ringCanBoard() {
+  // un jolly parcheggiato con posti liberi può caricare i passeggeri "extra" di un colore (vedi tryBoard)
+  const wildSeat = G.slots.some((v) => v && v.wild && v.reserved < v.cap);
+  return G.belt.ringHasMatch((color) => G.slots.some((v) => v && !v.wild && v.color === color && v.reserved < v.cap) || (wildSeat && G.avail[color] - (G.need[color] || 0) > 0));
+}
+
+// il gioco sta lavorando (veicoli in manovra, passeggeri che salgono, anello che si riempie) o aspetta una mossa?
+function worldBusy() {
+  if (G.flights.length || G.turretFx || G.vehicles.some((v) => v.state === 'driving' || v.move)) return true;
+  return ringCanBoard() || (G.belt.ringHoles() > 0 && !G.belt.feedersEmpty());
+}
+
+// dt = tempo di gioco (moltiplicato dalla velocità), real = tempo effettivamente trascorso
+function update(dt, real = dt) {
   if (!G) return;
   G.time += dt;
-  tickChallenge(dt);
+  G.rt += real;
+  // il tempo "del giocatore" (sfide, combo, bonus tempo) segue l'azione mentre il gioco lavora e il tempo reale
+  // mentre aspetta una mossa: la velocità salta le attese senza accorciare il tempo per pensare
+  const cdt = worldBusy() ? dt : real;
+  G.clock += cdt;
+  tickChallenge(cdt);
 
   // lampeggianti della polizia (rosso e blu alternati)
-  const flash = Math.floor(G.time * 5) % 2;
+  const flash = Math.floor(G.rt * 5) % 2;
   VMAT.sirenR.emissiveIntensity = flash ? 0.1 : 1.2;
   VMAT.sirenB.emissiveIntensity = flash ? 1.2 : 0.1;
 
   // anello del suggerimento
   const hv = G.hintT > 0 ? G.vehicles[G.hintId] : null;
   if (hv && hv.state === 'grid') {
-    G.hintT -= dt;
+    G.hintT -= real;
     hintRing.visible = true;
     hintRing.position.set(hv.mesh.position.x, 0.04, hv.mesh.position.z);
     hintRing.rotation.y = hv.mesh.rotation.y;
     hintRing.scale.set((hv.mesh.userData.L + 0.55) * GRID_SC, 1, 1.45 * GRID_SC);
-    hintRing.material.opacity = 0.6 + 0.4 * Math.sin(G.time * 9);
+    hintRing.material.opacity = 0.6 + 0.4 * Math.sin(G.rt * 9);
   } else hintRing.visible = false;
 
   // veicoli
@@ -1408,7 +1429,7 @@ function update(dt) {
           m.rotation.y = a.toH;
         }
       } else if (v.shake > 0) {
-        v.shake -= dt;
+        v.shake -= real;
         const [dx, dy] = gridDir(...vehicleDir(v));
         const o = Math.sin(v.shake * 60) * 0.09 * Math.max(0, v.shake / 0.35);
         m.position.set(v.base.x + dx * o, 0, v.base.z + dy * o);
@@ -1502,9 +1523,7 @@ function checkEnd(dt) {
   // sconfitta: slot tutti occupati e nessun passeggero sull'anello può salire su un veicolo parcheggiato.
   // Se l'anello ha ancora dei vuoti che i rami possono riempire, si aspetta.
   if (G.belt.count() && !G.flights.length && !(G.turretT > 0) && slotsFull()) {
-    // un jolly parcheggiato con posti liberi può caricare i passeggeri "extra" di un colore (vedi tryBoard)
-    const wildSeat = G.slots.some((v) => v && v.wild && v.reserved < v.cap);
-    const any = G.belt.ringHasMatch((color) => G.slots.some((v) => v && !v.wild && v.color === color && v.reserved < v.cap) || (wildSeat && G.avail[color] - (G.need[color] || 0) > 0));
+    const any = ringCanBoard();
     const refilling = G.belt.ringHoles() > 0 && !G.belt.feedersEmpty();
     if (!any && !refilling) {
       G.loseTimer += dt;
@@ -1534,7 +1553,7 @@ function showLose() {
 function settleWin() {
   const d = G.diff;
   const par = 20 + G.total * 0.25;
-  const timeBonus = Math.max(0, Math.round((par - G.time) * 6));
+  const timeBonus = Math.max(0, Math.round((par - G.clock) * 6));
   const clean = G.mistakes === 0 ? 150 : 0;
   const noBoost = G.used === 0 ? 150 : 0;
   const points = Math.round((G.base + timeBonus + clean + noBoost) * d.mult);
@@ -1644,8 +1663,8 @@ function floatText(text, worldPos, cls = '') {
 // combo: veicoli che partono di fila senza errori (e senza lunghe pause) fanno guadagnare punti extra
 const COMBO_WINDOW = 22;
 function comboDepart(v) {
-  if (G.time - G.lastDepart > COMBO_WINDOW) G.combo = 0;
-  G.lastDepart = G.time;
+  if (G.clock - G.lastDepart > COMBO_WINDOW) G.combo = 0;
+  G.lastDepart = G.clock;
   G.combo++;
   G.bestCombo = Math.max(G.bestCombo, G.combo);
   if (G.combo < 2) return;
@@ -1680,7 +1699,7 @@ function finishChallenge(ok) {
   const c = G.challenge;
   G.challenge = null;
   G.chDone++;
-  G.chNext = nextChallengeAt(G.n, G.chDone, G.time);
+  G.chNext = nextChallengeAt(G.n, G.chDone, G.clock);
   ui.chal.className = 'show ' + (ok ? 'ok' : 'bad');
   ui.chalT.textContent = ok ? '✅ Sfida superata!' : '⌛ Sfida scaduta';
   ui.chalN.textContent = ok ? (c.reward.coins ? '+' + c.reward.coins + ' 🪙' : '+1 Aiuto') : '';
@@ -1703,7 +1722,7 @@ function chEvent(ev) {
 function tickChallenge(dt) {
   if (G.phase !== 'play') return;
   if (!G.challenge) {
-    if (G.chNext != null && G.time >= G.chNext) startChallenge();
+    if (G.chNext != null && G.clock >= G.chNext) startChallenge();
     return;
   }
   challengeTick(G.challenge, dt);
@@ -2359,6 +2378,17 @@ ui.restart.addEventListener('click', () => audio.setPaused(false));
 const unlockAudio = () => audio.unlock();
 for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) window.addEventListener(ev, unlockAudio, { passive: true });
 document.addEventListener('visibilitychange', () => audio.setPaused(document.hidden || paused));
+const SPEEDS = [1, 2, 4, 8];
+const SPEED_KEY = 'trafficSpeed';
+let speed = SPEEDS.includes(+store.getItem(SPEED_KEY)) ? +store.getItem(SPEED_KEY) : 1;
+const spdBtn = document.getElementById('spd');
+const paintSpeed = () => { spdBtn.textContent = speed + '×'; spdBtn.classList.toggle('on', speed > 1); };
+spdBtn.addEventListener('click', () => {
+  speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+  store.setItem(SPEED_KEY, String(speed));
+  paintSpeed();
+});
+paintSpeed();
 const sndBtn = document.getElementById('snd');
 const paintSnd = () => { sndBtn.textContent = audio.isMuted() ? '🔇' : '🔊'; sndBtn.classList.toggle('off', audio.isMuted()); };
 sndBtn.addEventListener('click', () => { audio.setMuted(!audio.isMuted()); paintSnd(); });
@@ -2456,10 +2486,16 @@ window.addEventListener('resize', resize);
 // Loop
 // ---------------------------------------------------------------------------
 let last = performance.now();
+// velocità 1×-8×: si ripete la simulazione a passi piccoli, così il comportamento resta identico a 1×
+function advance(dt) {
+  if (speed === 1) return update(dt);
+  const n = Math.ceil(dt * speed * 60 - 1e-6);
+  for (let i = 0; i < n && !paused; i++) update((dt * speed) / n, dt / n);
+}
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
-  if (!paused) update(dt);
+  if (!paused) advance(dt);
   if (themeName === 'rock') {
     const tt = now / 1000;
     for (const b of beams) b.rotation.z = Math.sin(tt * 0.6 + b.userData.ph) * 0.35, b.rotation.x = Math.cos(tt * 0.45 + b.userData.ph) * 0.12;
@@ -2505,4 +2541,7 @@ window.__game = {
   mission: missionEvent,
   boost: (name, arg) => ({ vip: useVip, shuffle: useShuffle, arrange: useArrange, turret: useTurret, hint: useHint })[name](arg),
   step: (dt, n = 1) => { for (let i = 0; i < n; i++) update(dt); },
+  advance,
+  get speed() { return speed; },
+  busy: () => worldBusy(),
 };

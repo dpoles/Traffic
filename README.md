@@ -26,6 +26,8 @@ Quando si perde per slot pieni, la schermata propone di usare Mescola o VIP (se 
 
 Apri `index.html` nel browser (file singolo, nessun server). Parametro utile: `?level=12`.
 
+**Velocità**: il pulsante sotto «Prossimo» passa tra 1×, 2×, 4× e 8× (la scelta è ricordata). Accelera veicoli, passeggeri e anello. Le sfide a tempo, la combo e il bonus tempo seguono il gioco accelerato solo mentre qualcosa si muove; quando il gioco aspetta una mossa contano il tempo reale, così la velocità non accorcia il tempo per pensare.
+
 ## Sviluppo
 
 ```
