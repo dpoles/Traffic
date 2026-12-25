@@ -1,3 +1,4 @@
+import { store as safeStore } from './storage.js';
 // Audio sintetizzato con WebAudio: nessun file esterno. Solo effetti sonori (niente musica di sottofondo);
 // il tema "rock" cambia soltanto i jingle di vittoria e sconfitta.
 // Il contesto audio nasce al primo gesto dell'utente (politica autoplay dei browser).
@@ -6,7 +7,7 @@ const SCALE = [0, 2, 4, 7, 9]; // pentatonica maggiore
 const hz = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
 
 export function createAudio(opts = {}) {
-  const store = opts.storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+  const store = opts.storage || safeStore;
   let ctx = opts.ctx || null;
   let master, sfxBus, musBus, noiseBuf, gtrIn;
   let muted = store ? store.getItem('trafficMute') === '1' : false;

@@ -28,6 +28,7 @@ import { createConfetti } from './confetti.js';
 import { hatGeometry, specialGeometry } from './accessories.js';
 import { worldOf, isWorldStart, WORLDS } from './worlds.js';
 import { SKINS, HATS, SPECIALS, ensureColl, buyItem, equipItem, albumProgress, checkAlbum, recordSpecial, pickSpecials, ALBUM_NAMES, ALBUM_REWARDS } from './collection.js';
+import { store } from './storage.js';
 import { makeChallenge, challengeEvent, challengeTick, challengeText, nextChallengeAt } from './challenges.js';
 import {
   DAILY_REWARDS,
@@ -59,7 +60,7 @@ const TOTAL_SLOTS = SLOT_COUNT + 1; // indice 0 = slot VIP (sbloccabile col boos
 const RUN_SPEED = 6.5; // velocità dei passeggeri che corrono verso il veicolo
 const BOARD_INTERVAL = 0.05; // intervallo minimo tra due passeggeri che salgono
 const DISPLAY_SLOTS = 8; // 6 giocabili (VIP + 5) e 2 bloccati con il "+"
-const maxUnlocked = () => parseInt(localStorage.getItem('trafficMax') || '1', 10) || 1;
+const maxUnlocked = () => parseInt(store.getItem('trafficMax') || '1', 10) || 1;
 const SLOT_X = (i) => (i - (DISPLAY_SLOTS - 1) / 2) * 1.3;
 const SLOT_Z = -0.05; // il bordo alto degli slot sta sotto il bordo basso dell'anello (nessuna sovrapposizione)
 const SLOT_LEN = 2.3;
@@ -140,7 +141,7 @@ const THEME_KEY = 'trafficTheme';
 // modalità: 'auto' = lo scenario cambia ogni 20 livelli (mondi); 'rock' = palco rock forzato (pulsante 🎸)
 let themeMode = (() => {
   const q = new URLSearchParams(location.search).get('theme');
-  const t = q || localStorage.getItem(THEME_KEY) || 'auto';
+  const t = q || store.getItem(THEME_KEY) || 'auto';
   return THEMES[t] && t !== 'sakura' ? t : 'auto';
 })();
 let themeName = themeMode === 'auto' ? 'sakura' : themeMode;
@@ -845,7 +846,7 @@ for (const k of BOOSTER_KEYS) {
 }
 function loadProfile() {
   let p = null;
-  try { p = JSON.parse(localStorage.getItem('trafficProfile')); } catch (e) { p = null; }
+  try { p = JSON.parse(store.getItem('trafficProfile')); } catch (e) { p = null; }
   if (!p || typeof p !== 'object') p = {};
   p.coins = Number.isFinite(p.coins) ? p.coins : 100;
   p.score = Number.isFinite(p.score) ? p.score : 0;
@@ -857,7 +858,7 @@ function loadProfile() {
   return p;
 }
 const profile = loadProfile();
-const saveProfile = () => { try { localStorage.setItem('trafficProfile', JSON.stringify(profile)); } catch (e) { /* storage pieno o bloccato */ } };
+const saveProfile = () => { try { store.setItem('trafficProfile', JSON.stringify(profile)); } catch (e) { /* storage pieno o bloccato */ } };
 // i progressi delle missioni cambiano di continuo (a ogni passeggero): si salvano a intervalli
 let saveT = 0;
 const saveSoon = () => { if (!saveT) saveT = setTimeout(() => { saveT = 0; saveProfile(); }, 1500); };
@@ -965,7 +966,7 @@ const specialGeos = () => (spGeos ||= Object.fromEntries(SPECIALS.map((x) => [x.
 
 function startLevel(n) {
   clearLevel();
-  localStorage.setItem('trafficLevel', String(n));
+  store.setItem('trafficLevel', String(n));
   unlockLevel(n);
   const wanted = themeMode === 'auto' ? worldOf(n).theme : themeMode;
   if (wanted !== themeName) applyTheme(wanted);
@@ -1941,7 +1942,7 @@ ui.mis.addEventListener('click', openDaily);
 // ---- selezione livelli ----
 const LEVELS_SHOWN = 60;
 function unlockLevel(n) {
-  if (n > maxUnlocked()) localStorage.setItem('trafficMax', String(n));
+  if (n > maxUnlocked()) store.setItem('trafficMax', String(n));
 }
 function openLevels() {
   const max = Math.max(maxUnlocked(), G ? G.n : 1);
@@ -2365,7 +2366,7 @@ paintSnd();
 document.getElementById('thm').addEventListener('click', () => {
   // 🎸: palco rock forzato; di nuovo: tornano i mondi (cambiano ogni 20 livelli)
   themeMode = themeMode === 'rock' ? 'auto' : 'rock';
-  localStorage.setItem(THEME_KEY, themeMode);
+  store.setItem(THEME_KEY, themeMode);
   if (G) startLevel(G.n); // ricostruisce plancia e anello con i colori del tema
 });
 // tocco su qualunque pulsante (tranne i booster, che hanno un loro suono)
@@ -2468,7 +2469,7 @@ function frame(now) {
 }
 
 const params = new URLSearchParams(location.search);
-const startN = parseInt(params.get('level') || localStorage.getItem('trafficLevel') || '1', 10) || 1;
+const startN = parseInt(params.get('level') || store.getItem('trafficLevel') || '1', 10) || 1;
 applyTheme(themeName);
 applySkin(ensureColl(profile).skin);
 startLevel(startN);
