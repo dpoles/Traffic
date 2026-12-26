@@ -645,6 +645,18 @@ for (let i = 0; i < DISPLAY_SLOTS; i++) {
     continue;
   }
   const m = { border, fill, label: null };
+  if (i === TOTAL_SLOTS - 1) {
+    // lucchetto sull'ultimo posteggio, visibile solo nei livelli con un posto in meno
+    const lock = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.62, 0.62).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: labelTexture('🔒', '#ffffff'), transparent: true })
+    );
+    lock.position.set(SLOT_X(i), 0.035, SLOT_Z);
+    lock.rotation.y = SLOT_ROT;
+    lock.visible = false;
+    scene.add(lock);
+    m.lock = lock;
+  }
   if (vip) {
     m.label = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
@@ -655,6 +667,12 @@ for (let i = 0; i < DISPLAY_SLOTS; i++) {
     scene.add(m.label);
   }
   slotMeshes.push(m);
+}
+function paintLastSlot(locked) {
+  const m = slotMeshes[TOTAL_SLOTS - 1];
+  m.border.material.color.setHex(TH()[locked ? 'lockB' : 'slotB']);
+  m.fill.material.color.setHex(TH()[locked ? 'lockF' : 'slotF']);
+  m.lock.visible = locked;
 }
 function paintVipSlot(active) {
   const m = slotMeshes[0];
@@ -1017,6 +1035,7 @@ function startLevel(n) {
   if (wanted !== themeName) applyTheme(wanted);
   const lvl = generateLevel(n);
   buildBoard(lvl.cols, lvl.rows);
+  paintLastSlot(lvl.slots < SLOT_COUNT);
 
   const occ0 = buildOccupancy(lvl.vehicles);
   const hidden = new Set(difficultyOf(n).bonus ? [] : pickHidden(n, lvl.vehicles, (v) => isPathClear(v, occ0, lvl.cols, lvl.rows), mulberry32(n * 53 + 11)));
@@ -1104,6 +1123,7 @@ function startLevel(n) {
   paintCoins();
   const notes = [];
   if (isWorldStart(n) && themeMode === 'auto') notes.push(worldOf(n).ico + ' Nuovo mondo: ' + worldOf(n).name);
+  if (lvl.slots < SLOT_COUNT) notes.push('🔒 Livello tosto: solo ' + lvl.slots + ' posteggi');
   if (hidden.size) notes.push('❓ Veicoli a sorpresa: il colore si scopre quando hanno via libera');
   if (G.diff.bonus) notes.push('🎈 Tocca i regali volanti!');
   if (vehicles.some((v) => v.special === 'police')) notes.push('🚓 La polizia salta il traffico');
@@ -1203,7 +1223,7 @@ function angleLerp(a, b, t) {
 const slotActive = (i) => i > 0 || G.vipActive;
 // prima gli slot normali, il VIP solo se sbloccato e gli altri sono pieni
 function freeSlot() {
-  for (let i = 1; i < TOTAL_SLOTS; i++) if (!G.slots[i]) return i;
+  for (let i = 1; i <= G.level.slots; i++) if (!G.slots[i]) return i;
   return G.vipActive && !G.slots[0] ? 0 : -1;
 }
 const slotsFull = () => freeSlot() < 0;
@@ -2222,7 +2242,7 @@ function liveState() {
     ring: people.filter((p) => p.where === 'ring').map((p) => p.color),
     queue: people.filter((p) => p.where !== 'ring').map((p) => p.color),
     parked: parked.map((v) => ({ color: v.wild ? WILD : v.color, wild: !!v.wild, left: Math.max(0, v.cap - v.reserved) })).filter((e) => e.left > 0),
-    slots: G.vipActive ? TOTAL_SLOTS : SLOT_COUNT,
+    slots: G.level.slots + (G.vipActive ? 1 : 0),
   };
 }
 
@@ -2276,7 +2296,7 @@ function useShuffle() {
     if (!order) return false;
     const total = parkedInit.reduce((t, e) => t + e.left, 0) + order.reduce((t, v) => t + v.cap, 0);
     if (total !== G.belt.count()) return false;
-    nb = designRingBelt(order, G.level.cols, G.level.rows, Math.min(active, slots), rnd, { parked: parkedInit, ringStart: st.ring.length, trap: 0, reserve: 8 });
+    nb = designRingBelt(order, G.level.cols, G.level.rows, Math.min(active, slots), rnd, { parked: parkedInit, ringStart: st.ring.length, trap: 0, reserve: 8, flock: G.level.flock });
   }
   if (!nb) return false;
   G.belt.recolor(nb);

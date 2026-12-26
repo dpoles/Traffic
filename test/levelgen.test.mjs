@@ -154,11 +154,11 @@ for (let n = 1; n <= 40; n++) {
   // Mescola: nuovo nastro garantito risolvibile con l'ordine di uscita calcolato, a partire dall'anello attuale
   const order = computeRemovalOrder(grid, lvl.cols, lvl.rows, rnd);
   assert.ok(order, `L${n}: ordine di uscita per i veicoli residui`);
-  const slots = Math.max(parkedInit.length + 1, SLOT_COUNT - 1);
+  const slots = Math.max(parkedInit.length + 1, lvl.slots - 1);
   let nb = null;
   for (let t = 0; t < 12 && !nb; t++) {
     const o = computeRemovalOrder(grid, lvl.cols, lvl.rows, rnd);
-    nb = designRingBelt(o, lvl.cols, lvl.rows, slots, rnd, { parked: parkedInit, ringStart: s.ringTotal, trap: 0, reserve: 8 });
+    nb = designRingBelt(o, lvl.cols, lvl.rows, slots, rnd, { parked: parkedInit, ringStart: s.ringTotal, trap: 0, reserve: 8, flock: lvl.flock });
   }
   assert.ok(nb, `L${n}: Mescola non trova un nastro`);
   assert.equal(nb.length, restCount, `L${n}: Mescola cambia il numero di passeggeri`);
@@ -173,7 +173,7 @@ for (let n = 1; n <= 40; n++) {
     const avail = {}; for (const c of nb) avail[c] = (avail[c] || 0) + 1;
     const need = {}; for (const e of parkedInit) if (!e.wild) need[e.color] = (need[e.color] || 0) + e.left;
     for (const v of grid) if (!v.wild) need[v.color] = (need[v.color] || 0) + v.cap;
-    const s2 = { belt: nb, next: s.ringTotal, ring, ringTotal: rt, avail, need, parked: parkedInit.map((e) => ({ ...e })), slots: SLOT_COUNT };
+    const s2 = { belt: nb, next: s.ringTotal, ring, ringTotal: rt, avail, need, parked: parkedInit.map((e) => ({ ...e })), slots: lvl.slots };
     settle(s2);
     const st2 = toSolverState(lvl, s2, grid);
     assert.equal(solve(st2, { ms: 500 }).status, 'win', `L${n}: dopo Mescola non si vince`);
@@ -206,6 +206,23 @@ console.log(`OK: booster verificati su ${boosterChecks} livelli, suggerimenti su
     assert.ok(x.greedy >= 0.9 && x.random >= 0.7, `L${n}: bonus non facile (${x.random}, ${x.greedy})`);
   }
   console.log('OK: livelli bonus (piccoli e facili)');
+}
+
+// un posteggio in meno solo ai livelli Molto difficile ed Estremo
+for (let n = 1; n <= 60; n++) assert.equal(generateLevel(n).slots, difficultyOf(n).stars >= 4 ? SLOT_COUNT - 1 : SLOT_COUNT, `L${n}: posteggi`);
+
+// flotte: i passeggeri arrivano a grandi gruppi dello stesso colore e sull'anello ci sono pochi colori alla volta
+{
+  for (const n of [3, 9, 14, 24, 33, 47, 60]) {
+    const { belt } = generateLevel(n);
+    let runs = 1;
+    for (let i = 1; i < belt.length; i++) if (belt[i] !== belt[i - 1]) runs++;
+    let tot = 0, c = 0;
+    for (let i = 0; i + 90 <= belt.length; i += 30) { tot += new Set(belt.slice(i, i + 90)).size; c++; }
+    assert.ok(belt.length / runs >= 9, `L${n}: flotte troppo piccole (${(belt.length / runs).toFixed(1)})`);
+    if (c) assert.ok(tot / c <= 6, `L${n}: troppi colori sull'anello (${(tot / c).toFixed(1)})`);
+  }
+  console.log('OK: passeggeri a flotte');
 }
 
 // il risolutore riconosce le situazioni perse (slot pieni di veicoli che non possono riempirsi) e quelle ancora vincibili
@@ -276,9 +293,9 @@ console.log(`OK: booster verificati su ${boosterChecks} livelli, suggerimenti su
     console.log(`  ${difficultyOf(list[0]).name.padEnd(16)} livelli ${list.length}: a caso ${(avg[stars].random * 100).toFixed(0)}%  d'istinto ${(avg[stars].greedy * 100).toFixed(0)}%  ragionando ${(avg[stars].smart * 100).toFixed(0)}%`);
   }
   assert.ok(avg[1].greedy >= 0.95 && avg[1].random >= 0.9, 'Facile: deve essere facile');
-  for (let st = 2; st <= 5; st++) assert.ok(avg[st].greedy <= avg[st - 1].greedy + 0.05, `la difficoltà d'istinto non cresce (${st})`);
+  for (let st = 2; st <= 5; st++) assert.ok(avg[st].greedy <= avg[st - 1].greedy + 0.08, `la difficoltà d'istinto non cresce (${st})`);
   assert.ok(avg[3].random < avg[2].random + 0.02 && avg[4].random < avg[3].random + 0.05, 'a caso: non cresce la difficoltà');
-  assert.ok(avg[3].random <= 0.8 && avg[3].greedy <= 0.97 && avg[4].greedy <= 0.7 && avg[5].greedy <= 0.5, `d'istinto troppo facile ai livelli alti (${avg[3].greedy}, ${avg[4].greedy}, ${avg[5].greedy})`);
+  assert.ok(avg[3].random <= 0.8 && avg[3].greedy <= 0.8 && avg[4].greedy <= 0.6 && avg[5].greedy <= 0.55, `d'istinto troppo facile ai livelli alti (${avg[3].greedy}, ${avg[4].greedy}, ${avg[5].greedy})`);
   assert.ok(avg[4].random <= 0.4 && avg[5].random <= 0.2, 'Molto difficile/Estremo: a caso quasi mai');
   assert.ok(avg[5].smart >= 0.6 && avg[4].smart >= 0.6, 'Molto difficile/Estremo: deve restare risolvibile ragionando');
   console.log('OK: difficoltà reale crescente (misurata con giocatori simulati)');

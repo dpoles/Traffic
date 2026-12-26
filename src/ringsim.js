@@ -17,7 +17,7 @@ export function makeRingState(lvl) {
   for (const c of lvl.belt) avail[c] = (avail[c] || 0) + 1;
   const need = {};
   for (const v of lvl.vehicles) if (!v.wild) need[v.color] = (need[v.color] || 0) + v.cap;
-  return { belt: lvl.belt, next: fill, ring, ringTotal, avail, need, parked: [], slots: SLOT_COUNT };
+  return { belt: lvl.belt, next: fill, ring, ringTotal, avail, need, parked: [], slots: lvl.slots || SLOT_COUNT };
 }
 
 export function parkVehicle(s, v) {

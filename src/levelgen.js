@@ -75,10 +75,11 @@ function bonusConfig(n) {
     taxiCount: 0,
     fireCount: 0,
     trap: 0,
-    blocky: 1, // grandi file dello stesso colore: i veicoli si riempiono di corsa
+    flock: 24, // ondate enormi: i veicoli si riempiono di corsa
     bands: 1,
     bandMix: 0,
     reserve: 30,
+    slots: SLOT_COUNT,
     hard: false,
     bonus: true,
   };
@@ -104,7 +105,8 @@ export function levelConfig(n) {
     coachRatio: kk >= 5 ? lin(0.04, 0.2, 5, 60) : 0,
     truckRatio: kk >= 9 ? lin(0.03, 0.18, 9, 70) : 0,
     // capienza dei veicoli: sale nei primi livelli, poi scende un poco perché i veicoli sono tanti e la partita non si allunghi troppo
-    capMul: Math.max(0.8, Math.min(1.1, 0.8 + kk * 0.03) - Math.max(0, kk - 24) * 0.008),
+    // dai livelli Difficile in su i veicoli portano meno passeggeri: partite più corte, veicoli che si riempiono in fretta
+    capMul: (difficultyOf(n).stars >= 3 ? 0.75 : 1) * Math.max(0.8, Math.min(1.1, 0.8 + kk * 0.03) - Math.max(0, kk - 24) * 0.008),
     // probabilità che un veicolo inserito debba bloccarne un altro: catene di dipendenze più lunghe
     blockBias: lin(0, 0.97, 3, 60),
     // probabilità che il nuovo veicolo chiuda l'uscita di veicoli che ora sono liberi (e che ne chiuda due): pochi veicoli liberi all'inizio
@@ -118,13 +120,16 @@ export function levelConfig(n) {
     fireCount: kk >= 20 ? 1 : 0,
     // quanto spesso il nastro mette sull'anello passeggeri che ancora non si possono servire (vedi designRingBelt)
     trap: lin(0, 1, 3, 24),
-    // file di passeggeri dello stesso colore sul nastro (0 = mescolati, 1 = grossi blocchi)
-    blocky: lin(0, 0.9, 3, 20),
+    // flotte: quanti passeggeri dello stesso colore arrivano di fila (in media). Grandi ondate leggibili: si capisce
+    // cosa sta per arrivare e la scelta del veicolo diventa una mossa, non un caso
+    flock: Math.round(lin(18, 15, 3, 20)),
     // fasce di colore per profondità dei veicoli (1 = nessuna) e quota di colori "fuori fascia"
     bands: kk >= 20 ? 4 : kk >= 9 ? 3 : kk >= 4 ? 2 : 1,
     bandMix: Math.max(0, 0.4 - kk * 0.02),
     // passeggeri "utili" che il nastro tiene sempre in circolo per i veicoli parcheggiati: ai livelli alti l'anello è quasi tutto zavorra
     reserve: Math.round(lin(24, 8, 0, 20)),
+    // con le flotte basta seguire il colore più grosso: ai livelli Molto difficile ed Estremo un posteggio in meno
+    slots: difficultyOf(n).stars >= 4 ? SLOT_COUNT - 1 : SLOT_COUNT,
     hard,
   };
   return cfg;
@@ -218,9 +223,6 @@ export function freeVehicles(left, cols, rows) {
 //  - opts.parked / opts.ringStart: stato di partenza (per Mescola): veicoli già parcheggiati e passeggeri già sull'anello.
 export function designRingBelt(order, cols, rows, slots, rnd, opts = {}) {
   const trap = opts.trap ?? 0;
-  // blocchi: il nastro tende a ripetere lo stesso colore (file lunghe di un colore), così l'anello si riempie di blocchi e il
-  // veicolo giusto va tenuto pronto al momento giusto
-  const blocky = opts.blocky ?? 0;
   let lastColor = -1;
   const parkedInit = opts.parked || [];
   const pool = {};
@@ -263,7 +265,7 @@ export function designRingBelt(order, cols, rows, slots, rnd, opts = {}) {
     for (const e of s.parked) if (!e.wild) freeColors.add(e.color);
   };
   const pickWeighted = (cands) => {
-    const f = (c) => (c === lastColor ? 1 + blocky * 25 : 1);
+    const f = (c) => (c === lastColor ? 0.1 : 1); // una flotta dopo l'altra: di rado lo stesso colore due volte
     let t = 0;
     for (const [c, w] of cands) t += w * f(c);
     let r = rnd() * t;
@@ -278,7 +280,17 @@ export function designRingBelt(order, cols, rows, slots, rnd, opts = {}) {
     leftPool[c]--;
     leftTotal--;
   };
+  // flotte: scelto un colore, ne arrivano molti di fila (multipli di 3, cioè righe intere dell'anello)
+  const flock = opts.flock ?? 0;
+  let flockColor = -1, flockLeft = 0;
   const choose = () => {
+    if (!flock) return pickColor();
+    if (flockLeft > 0 && leftPool[flockColor] > 0) { flockLeft--; return flockColor; }
+    flockColor = pickColor();
+    flockLeft = Math.max(1, Math.round((flock * (0.7 + 0.6 * rnd())) / 3)) * 3 - 1;
+    return flockColor;
+  };
+  const pickColor = () => {
     // passeggeri che servono ai veicoli già parcheggiati e non ancora sull'anello
     const seats = {};
     let wildLeft = 0;
@@ -319,7 +331,6 @@ export function designRingBelt(order, cols, rows, slots, rnd, opts = {}) {
     for (const c of pal) if (leftPool[c] > 0 && (freeSeats[c] || 0) - (s.ring[c] || 0) > 0) soon.push([c, freeSeats[c] - (s.ring[c] || 0)]);
     if (soon.length) return pickWeighted(soon);
     const any = pal.filter((c) => leftPool[c] > 0);
-    if (blocky > 0 && leftPool[lastColor] > 0 && rnd() < blocky) return lastColor;
     return any[Math.floor(rnd() * any.length)];
   };
   const settleDesign = (limit) => {
@@ -560,10 +571,10 @@ export function tryGenerate(n, seed) {
   }
 
   // Costruzione del nastro simulando la soluzione di progetto
-  const belt = designRingBelt(order.map((id) => placed[id]), cols, rows, SLOT_COUNT, rnd, { trap: cfg.trap, reserve: cfg.reserve, blocky: cfg.blocky });
+  const belt = designRingBelt(order.map((id) => placed[id]), cols, rows, cfg.slots, rnd, { trap: cfg.trap, reserve: cfg.reserve, flock: cfg.flock });
   if (!belt) return null;
 
-  return { n, seed, cols, rows, vehicles: placed, order, belt, ringShare: 1, targetVehicles: cfg.vehicles };
+  return { n, seed, cols, rows, vehicles: placed, order, belt, ringShare: 1, targetVehicles: cfg.vehicles, flock: cfg.flock, slots: cfg.slots };
 }
 
 // Difficoltà MISURATA richiesta a un livello: vittorie massime di chi gioca "d'istinto" (tocca il veicolo che carica più passeggeri
@@ -628,7 +639,7 @@ function* generateSteps(n) {
     if (!lvl) continue;
     if (!playPlan(lvl)) continue;
     // durata stimata (giri dell'anello): i livelli non devono trascinarsi per minuti; e devono avere (quasi) tutti i veicoli previsti
-    const okShape = lvl.vehicles.length >= lvl.targetVehicles * 0.85 && planSeconds(lvl) <= 600;
+    const okShape = lvl.vehicles.length >= lvl.targetVehicles * 0.93 && planSeconds(lvl) <= 600;
     if (!okShape) {
       if (!fallback || lvl.vehicles.length > fallback.vehicles.length) fallback = lvl;
       continue;
