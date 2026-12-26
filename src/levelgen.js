@@ -53,7 +53,39 @@ export function mulberry32(seed) {
 
 // Curva di difficoltà: cresce a lungo (griglia, veicoli, colori, capienze, veicoli che si bloccano a
 // vicenda, slot necessari alla soluzione) e poi continua a salire piano. Ogni 5 livelli c'è un livello "duro".
+// livelli bonus: uno dopo ogni livello "duro" (6, 11, 16…): piccoli, rilassati, con monete triple. Spezzano il ritmo.
+export const isBonus = (n) => n > 5 && n % 5 === 1;
+
+function bonusConfig(n) {
+  return {
+    cols: 6,
+    rows: 7,
+    vehicles: Math.min(15, 10 + Math.floor(n / 10)),
+    colors: Math.min(6, 3 + Math.floor(n / 10)),
+    vanRatio: 0.2,
+    wildCount: n >= 11 ? 3 : 0,
+    coachRatio: 0,
+    truckRatio: 0,
+    capMul: 0.8,
+    blockBias: 0.15,
+    closeBias: 0,
+    closeDeep: 0,
+    policeCount: 1,
+    ambulanceCount: 0,
+    taxiCount: 0,
+    fireCount: 0,
+    trap: 0,
+    blocky: 1, // grandi file dello stesso colore: i veicoli si riempiono di corsa
+    bands: 1,
+    bandMix: 0,
+    reserve: 30,
+    hard: false,
+    bonus: true,
+  };
+}
+
 export function levelConfig(n) {
+  if (isBonus(n)) return bonusConfig(n);
   const k = n - 1;
   const hard = n > 1 && n % 5 === 0;
   const kk = k + (hard ? 2 : 0); // i livelli duri pesano come due livelli più avanti
@@ -103,6 +135,7 @@ export const DIFF_NAMES = ['Facile', 'Medio', 'Difficile', 'Molto difficile', 'E
 // soglie (sul numero di livello "pesato") per passare alla fascia successiva: 4 → Medio, 12 → Difficile, 24 → Molto difficile, 38 → Estremo
 const DIFF_STEPS = [4, 12, 24, 38];
 export function difficultyOf(n) {
+  if (isBonus(n)) return { stars: 1, name: 'Bonus', hard: false, bonus: true, mult: 1 };
   const hard = n > 1 && n % 5 === 0;
   const v = n - 1 + (hard ? 3 : 0);
   const stars = 1 + DIFF_STEPS.filter((t) => v >= t).length;

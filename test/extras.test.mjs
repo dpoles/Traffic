@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { WORLDS, worldOf, worldIndex, isWorldStart, WORLD_SIZE } from '../src/worlds.js';
+import { pickHidden, giftReward, giftPlan, WHEEL, wheelGain, wheelAngle } from '../src/surprises.js';
 import { makeChallenge, challengeEvent, challengeTick, challengeText, nextChallengeAt, MAX_PER_LEVEL, FIRST_AT } from '../src/challenges.js';
 import { SKINS, HATS, SPECIALS, ensureColl, buyItem, equipItem, albumProgress, checkAlbum, recordSpecial, pickSpecials } from '../src/collection.js';
 import { mulberry32 } from '../src/levelgen.js';
@@ -88,4 +89,32 @@ console.log('OK: mondi');
     assert.ok(a.size >= 1 && a.size <= 8 && [...a.keys()].every((i) => i >= 0 && i < total));
   }
   console.log('OK: collezione e passeggeri speciali');
+}
+
+// ---- sorprese: veicoli "?", regali, ruota ----
+{
+  const rnd = mulberry32(9);
+  const vs = Array.from({ length: 30 }, (_, i) => ({ id: i, wild: i < 3, special: i === 3 ? 'police' : undefined }));
+  const isFree = (v) => v.id % 3 === 0;
+  assert.deepEqual(pickHidden(2, vs, isFree, rnd), []);
+  const h = pickHidden(20, vs, isFree, rnd);
+  assert.ok(h.length >= 2 && h.length <= 8 && new Set(h).size === h.length);
+  for (const id of h) assert.ok(!vs[id].wild && !vs[id].special && !isFree(vs[id]), 'veicolo sorpresa non adatto ' + id);
+  for (let i = 0; i < 200; i++) {
+    const r = giftReward(rnd);
+    assert.ok((r.coins >= 10 && r.coins <= 40) || ['hint', 'shuffle', 'arrange', 'vip', 'turret'].includes(r.inv));
+  }
+  assert.ok(giftPlan(true).count > giftPlan(false).count);
+  for (let i = 0; i < WHEEL.length; i++) {
+    const g = wheelGain(i, 40);
+    assert.ok(g.coins > 0 || g.inv);
+    // lo spicchio scelto finisce davvero sotto la freccia (in alto), anche con lo scarto casuale
+    for (const j of [-1, 0, 1]) {
+      const under = Math.floor(((360 - (wheelAngle(i, 5, j) % 360)) % 360) / (360 / WHEEL.length));
+      assert.equal(under, i, `ruota: spicchio ${i} → ${under}`);
+    }
+  }
+  assert.equal(wheelGain(0, 40).coins, 40);
+  assert.equal(wheelGain(7, 40).coins, 160);
+  console.log('OK: sorprese (veicoli "?", regali, ruota)');
 }

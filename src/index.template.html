@@ -70,6 +70,25 @@
   #st-coins:active { transform: translateY(2px); box-shadow: 0 1px 0 #8a5200; }
   #st-diff.d1 { background: rgba(34,150,80,.9); } #st-diff.d2 { background: rgba(37,120,220,.9); } #st-diff.d3 { background: rgba(224,130,10,.92); }
   #st-diff.d4 { background: rgba(214,48,48,.92); } #st-diff.d5 { background: rgba(130,30,190,.95); }
+  #st-diff.bonus { background: linear-gradient(#ffd21f, #e08a00); color: #3a2200; }
+  #lv-grid button.bonus { outline: 3px solid #ffd21f; }
+  /* regali volanti */
+  #gifts { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 4; }
+  .gift { position: absolute; width: 58px; height: 80px; margin: -40px 0 0 -29px; padding: 0; border: none; background: none; pointer-events: auto; cursor: pointer; animation: sway 1.6s ease-in-out infinite; }
+  .gift .bal { position: absolute; left: 9px; top: 0; width: 40px; height: 48px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffd0d8, #ff3b5c 55%, #b80f30); box-shadow: 0 3px 8px rgba(0,0,0,.3); }
+  .gift .bal::after { content: ''; position: absolute; left: 19px; top: 47px; width: 2px; height: 14px; background: #fff; }
+  .gift b { position: absolute; left: 0; right: 0; bottom: 0; font-size: 30px; line-height: 30px; filter: drop-shadow(0 2px 2px rgba(0,0,0,.35)); }
+  @keyframes sway { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
+  /* ruota della fortuna */
+  #wheel { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(30,20,60,.65); z-index: 8; }
+  #wheel.show { display: flex; }
+  #wheel .card { width: 88%; padding: 18px 14px 18px; }
+  .wh-wrap { position: relative; width: 240px; height: 240px; margin: 6px auto 8px; }
+  .wh-ptr { position: absolute; left: 50%; top: -6px; margin-left: -13px; border-left: 13px solid transparent; border-right: 13px solid transparent; border-top: 26px solid #2b1a55; z-index: 2; filter: drop-shadow(0 2px 2px rgba(0,0,0,.35)); }
+  #wh-disc { position: absolute; inset: 0; border-radius: 50%; border: 7px solid #ffd21f; box-shadow: 0 5px 0 #b77600, 0 8px 16px rgba(0,0,0,.3); }
+  #wh-disc span { position: absolute; left: 50%; top: 50%; width: 70px; margin: -12px 0 0 -35px; font-size: 19px; font-weight: 900; line-height: 24px; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.4); white-space: nowrap; }
+  .wh-wrap::after { content: '★'; position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: #fff; color: #e08a00; font-size: 28px; line-height: 46px; box-shadow: 0 3px 8px rgba(0,0,0,.35); }
+  #wh-msg { min-height: 26px; margin-bottom: 8px; font-size: 19px; font-weight: 900; color: #c27a00; }
   #banner { position: absolute; left: 0; right: 0; top: 19%; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; opacity: 0; transform: scale(.8); }
   #banner.show { animation: ban 3.4s ease-out forwards; }
   #banner .b1 { font-size: 44px; font-weight: 900; color: #fff; text-shadow: 0 3px 0 rgba(60,20,110,.9), 0 0 14px rgba(0,0,0,.5); }
@@ -231,6 +250,7 @@
     <button class="btn sm" id="col" aria-label="Collezione">🎨</button>
     <button class="btn sm" id="mis" aria-label="Premi e missioni">🎁<i class="dot" id="mis-dot">1</i></button>
   </div>
+  <div id="gifts"></div>
   <div id="chal"><div class="t"><span id="chal-t"></span><span id="chal-n"></span></div><div class="bar"><i id="chal-bar"></i></div></div>
   <div id="combo"></div>
   <div id="fx"></div>
@@ -259,6 +279,12 @@
     <h2>Collezione</h2>
     <div id="cl-rows"></div>
     <button class="alt" id="coll-close">Chiudi</button>
+  </div></div>
+  <div id="wheel"><div class="card">
+    <h2>Ruota della fortuna</h2>
+    <div class="wh-wrap"><div class="wh-ptr"></div><div id="wh-disc"></div></div>
+    <div id="wh-msg"></div>
+    <button id="wh-btn">Gira!</button>
   </div></div>
   <div id="overlay"><div class="card"><h2 id="ov-title"></h2><p id="ov-text"></p><div id="ov-extra"></div><button id="ov-btn"></button></div></div>
   <canvas id="confetti"></canvas>

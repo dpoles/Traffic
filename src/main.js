@@ -29,6 +29,7 @@ import { hatGeometry, specialGeometry } from './accessories.js';
 import { worldOf, isWorldStart, WORLDS } from './worlds.js';
 import { SKINS, HATS, SPECIALS, ensureColl, buyItem, equipItem, albumProgress, checkAlbum, recordSpecial, pickSpecials, ALBUM_NAMES, ALBUM_REWARDS } from './collection.js';
 import { store } from './storage.js';
+import { pickHidden, giftPlan, giftReward, WHEEL, spinWheel, wheelGain, wheelAngle } from './surprises.js';
 import { makeChallenge, challengeEvent, challengeTick, challengeText, nextChallengeAt } from './challenges.js';
 import {
   DAILY_REWARDS,
@@ -276,8 +277,37 @@ const shadowTex = (() => {
 const shadowGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.42, depthWrite: false, color: 0x2a2450 });
 
+// veicoli "?": carrozzeria scura con un punto interrogativo finché non hanno la strada libera
+const mysteryMat = new THREE.MeshStandardMaterial({ color: 0x343242, roughness: 0.5 });
+const mysteryMats = COLORS.map(() => mysteryMat);
+const qGeo = new THREE.PlaneGeometry(0.62, 0.62).rotateX(-Math.PI / 2);
+const qMat = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff';
+  x.beginPath(); x.arc(64, 64, 58, 0, Math.PI * 2); x.fill();
+  x.lineWidth = 9; x.strokeStyle = '#ffd21f'; x.stroke();
+  x.fillStyle = '#5b21b6';
+  x.font = '900 92px "Trebuchet MS", system-ui, sans-serif';
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText('?', 64, 70);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false });
+})();
+
+function revealVehicle(v) {
+  v.hidden = false;
+  v.mesh.traverse((o) => { if (o.material === mysteryMat) o.material = mats[v.color]; });
+  if (v.mesh.userData.q) v.mesh.remove(v.mesh.userData.q);
+  popVehicle(v);
+  spawnDust(v.mesh.position.x, v.mesh.position.z, 7, 1, COLORS[v.color].hex);
+  sfx.reveal();
+}
+
 function makeVehicleMesh(v) {
-  const { group: g, topY, L } = buildVehicleBody(v, mats);
+  const { group: g, topY, L } = buildVehicleBody(v, v.hidden ? mysteryMats : mats);
   const isTruck = v.type === 'truck';
   const isBig = v.type === 'van' || v.type === 'coach';
   const isMoto = v.type === 'moto';
@@ -314,6 +344,14 @@ function makeVehicleMesh(v) {
   g.add(sh);
 
   g.userData = { arrow, topY, L, badge, shadow: sh };
+  if (v.hidden) {
+    const q = new THREE.Mesh(qGeo, qMat);
+    q.position.set(-L * 0.36, topY + 0.03, 0);
+    q.raycast = () => {};
+    q.renderOrder = 2;
+    g.add(q);
+    g.userData.q = q;
+  }
   return g;
 }
 
@@ -812,6 +850,11 @@ const ui = {
   chalBar: document.getElementById('chal-bar'),
   combo: document.getElementById('combo'),
   fx: document.getElementById('fx'),
+  gifts: document.getElementById('gifts'),
+  wheel: document.getElementById('wheel'),
+  whDisc: document.getElementById('wh-disc'),
+  whMsg: document.getElementById('wh-msg'),
+  whBtn: document.getElementById('wh-btn'),
   col: document.getElementById('col'),
   coll: document.getElementById('coll'),
   clRows: document.getElementById('cl-rows'),
@@ -872,17 +915,17 @@ function paintScore() {
   ui.stScore.textContent = G ? Math.round(G.base * G.diff.mult) : 0;
 }
 function paintDiff(d) {
-  ui.stStars.innerHTML = starsText(d.stars);
+  ui.stStars.innerHTML = d.bonus ? '🎁' : starsText(d.stars);
   ui.stName.textContent = d.name + (d.hard ? ' 🔥' : '');
-  ui.stDiff.className = 'chip2 d' + d.stars;
+  ui.stDiff.className = 'chip2 ' + (d.bonus ? 'bonus' : 'd' + d.stars);
 }
 function showBanner(n, d, notes = []) {
   document.getElementById('bn-4').innerHTML = notes.join('<br>');
   document.getElementById('bn-1').textContent = 'Livello ' + n;
   const b2 = document.getElementById('bn-2');
-  b2.innerHTML = '<span class="st">' + '★'.repeat(d.stars) + '</span> ' + d.name;
-  b2.style.background = getComputedStyle(ui.stDiff).backgroundColor;
-  document.getElementById('bn-3').textContent = d.hard ? 'Livello speciale: punti ×' + d.mult : 'Punti ×' + d.mult;
+  b2.innerHTML = d.bonus ? '🎁 Livello bonus' : '<span class="st">' + '★'.repeat(d.stars) + '</span> ' + d.name;
+  b2.style.background = d.bonus ? '#e08a00' : getComputedStyle(ui.stDiff).backgroundColor;
+  document.getElementById('bn-3').textContent = d.bonus ? 'Breve e facile: monete ×3!' : d.hard ? 'Livello speciale: punti ×' + d.mult : 'Punti ×' + d.mult;
   ui.banner.classList.remove('show');
   void ui.banner.offsetWidth; // riavvia l'animazione
   ui.banner.classList.add('show');
@@ -927,6 +970,8 @@ const tmp = new THREE.Vector3();
 
 function clearLevel() {
   confetti.stop();
+  ui.gifts.innerHTML = '';
+  ui.wheel.classList.remove('show');
   ui.chal.className = '';
   if (!G) return;
   G.vehicles.forEach((v) => {
@@ -973,8 +1018,10 @@ function startLevel(n) {
   const lvl = generateLevel(n);
   buildBoard(lvl.cols, lvl.rows);
 
+  const occ0 = buildOccupancy(lvl.vehicles);
+  const hidden = new Set(difficultyOf(n).bonus ? [] : pickHidden(n, lvl.vehicles, (v) => isPathClear(v, occ0, lvl.cols, lvl.rows), mulberry32(n * 53 + 11)));
   const vehicles = lvl.vehicles.map((src) => {
-    const v = { ...src, state: 'grid', boarded: 0, reserved: 0, slot: -1, seq: -1, shake: 0, anim: null };
+    const v = { ...src, state: 'grid', boarded: 0, reserved: 0, slot: -1, seq: -1, shake: 0, anim: null, hidden: hidden.has(src.id) };
     v.mesh = makeVehicleMesh(v);
     v.psc = v.type === 'moto' ? 1.3 : Math.min(PARK_SC, (SLOT_LEN - 0.15) / (v.len - 0.06));
     const cells = vehicleCells(v);
@@ -987,6 +1034,7 @@ function startLevel(n) {
     v.heading = Math.atan2(-dy, dx) + GRID_ROT;
     v.mesh.rotation.y = v.heading;
     v.mesh.scale.setScalar(v.type === 'moto' ? GRID_SC * 1.2 : GRID_SC);
+    if (v.hidden) v.mesh.userData.q.rotation.y = -v.heading; // il "?" resta dritto qualunque sia il verso del veicolo
     scene.add(v.mesh);
     return v;
   });
@@ -994,7 +1042,8 @@ function startLevel(n) {
   const belt = new Belt(scene, personGeo, PALETTE, GATE.z);
   Object.assign(belt.colors, { wall: TH().wall, border: TH().border, floor: TH().floor });
   // accessori: cappello scelto nella collezione e passeggeri speciali (pochi, con un cimiero e un premio)
-  const specials = pickSpecials(n, lvl.belt.length, mulberry32(n * 131 + 7));
+  // ai livelli bonus i passeggeri speciali sono il triplo
+  const specials = pickSpecials(n, lvl.belt.length * (difficultyOf(n).bonus ? 3 : 1), mulberry32(n * 131 + 7));
   belt.acc = { hat: hatFor(ensureColl(profile).hat), specials, geos: specialGeos() };
   belt.build(lvl.belt, lvl.ringShare);
 
@@ -1038,6 +1087,10 @@ function startLevel(n) {
     chDone: 0,
     chNext: nextChallengeAt(n, 0, 0),
     chRnd: mulberry32(n * 977 + 5),
+    gift: null,
+    giftCount: 0,
+    giftNext: giftPlan(difficultyOf(n).bonus).first,
+    giftRnd: mulberry32((Math.random() * 1e9) | 0),
   };
   ui.chal.classList.remove('show');
   recount();
@@ -1051,6 +1104,8 @@ function startLevel(n) {
   paintCoins();
   const notes = [];
   if (isWorldStart(n) && themeMode === 'auto') notes.push(worldOf(n).ico + ' Nuovo mondo: ' + worldOf(n).name);
+  if (hidden.size) notes.push('❓ Veicoli a sorpresa: il colore si scopre quando hanno via libera');
+  if (G.diff.bonus) notes.push('🎈 Tocca i regali volanti!');
   if (vehicles.some((v) => v.special === 'police')) notes.push('🚓 La polizia salta il traffico');
   if (vehicles.some((v) => v.special === 'ambulance')) notes.push('🚑 L\'ambulanza passa sopra le auto');
   if (vehicles.some((v) => v.special === 'taxi')) notes.push('🚕 Il taxi esce anche in retromarcia');
@@ -1337,6 +1392,7 @@ function update(dt, real = dt) {
   const cdt = worldBusy() ? dt : real;
   G.clock += cdt;
   tickChallenge(cdt);
+  tickGift(real);
 
   // lampeggianti della polizia (rosso e blu alternati)
   const flash = Math.floor(G.rt * 5) % 2;
@@ -1357,6 +1413,8 @@ function update(dt, real = dt) {
   // veicoli
   for (const v of G.vehicles) {
     const m = v.mesh;
+    if (v.hidden && (v.state !== 'grid' || (!v.move && isPathClear(v, G.occ, G.level.cols, G.level.rows)))) revealVehicle(v);
+    if (v.hidden) m.userData.q.rotation.y = -m.rotation.y;
     if (v.state === 'driving') {
       const a = v.anim;
       a.speed = Math.min(a.speed + dt * 26, 13);
@@ -1508,15 +1566,17 @@ function checkEnd(dt) {
     const res = settleWin();
     // festa: più coriandoli se il livello è perfetto (3 stelle) o è un record
     confetti.start(confettiColors(), 1 + (res.perf - 1) * 0.35 + (res.record && !res.first ? 0.2 : 0));
+    const summary = () => {
+      sfx.coin();
+      const extras = [{ label: '🛒 Negozio', fn: openShop }];
+      const waiting = claimable(profile, new Date(), maxUnlocked());
+      if (waiting) extras.push({ label: '🎁 Premi e missioni (' + waiting + ')', fn: openDaily });
+      showOverlay('Livello completato!', winSummary(res), 'Avanti', () => startLevel(G.n + 1), extras, true);
+    };
     setTimeout(() => {
       unlockLevel(G.n + 1);
-      if (G === gameRef) {
-        sfx.coin();
-        const extras = [{ label: '🛒 Negozio', fn: openShop }];
-        const waiting = claimable(profile, new Date(), maxUnlocked());
-        if (waiting) extras.push({ label: '🎁 Premi e missioni (' + waiting + ')', fn: openDaily });
-        showOverlay('Livello completato!', winSummary(res), 'Avanti', () => startLevel(G.n + 1), extras, true);
-      }
+      // la ruota gira solo la prima volta che si supera un livello
+      if (G === gameRef) { if (res.first) openWheel(res, summary); else summary(); }
     }, 1100);
     return;
   }
@@ -1562,6 +1622,7 @@ function settleWin() {
   const first = !prev;
   const record = !prev || points > prev.score;
   let coins = 10 + d.stars * 6 + perf * 5 + (d.hard ? 15 : 0);
+  if (d.bonus) coins *= 3;
   if (!first) coins = Math.ceil(coins / 2); // rigiocare un livello già superato frutta la metà
   let gift = null;
   if (first && G.n % 3 === 0) {
@@ -1583,19 +1644,114 @@ function winSummary(r) {
   const row = (a, b) => '<div>' + a + '<b>' + b + '</b></div>';
   let h = '<div class="stars3">' + '★'.repeat(r.perf) + '<i>' + '★'.repeat(3 - r.perf) + '</i></div>';
   h += '<div class="sum">';
-  h += row('Difficoltà', '<span style="color:#c27a00">' + '★'.repeat(r.d.stars) + '</span> ' + r.d.name + ' ×' + r.d.mult);
+  h += row('Difficoltà', r.d.bonus ? '🎁 Bonus: monete ×3' : '<span style="color:#c27a00">' + '★'.repeat(r.d.stars) + '</span> ' + r.d.name + ' ×' + r.d.mult);
   h += row('Passeggeri e veicoli', r.base);
   h += row('Bonus tempo', '+' + r.timeBonus);
   if (r.clean) h += row('Nessun errore', '+' + r.clean);
   if (r.noBoost) h += row('Nessun bonus usato', '+' + r.noBoost);
   h += '<div class="tot">' + 'Punteggio<b>' + r.points + (r.record && !r.first ? '<span class="rec">RECORD</span>' : '') + '</b></div>';
   h += '<div class="tot">' + '🪙 Monete' + '<b>+' + r.coins + '</b></div>';
+  if (r.wheel) h += row('🎡 Ruota', r.wheel);
   if (r.combo >= 2) h += row('Combo massimo', '×' + r.combo);
   if (r.gift) h += '<div>🎁 Regalo<b>' + BOOSTERS[r.gift].ico + ' ' + BOOSTERS[r.gift].name + '</b></div>';
   for (const m of r.missions || []) h += '<div>🎯 Missione completata<b>✓</b></div><div style="font-size:12px;margin-top:-4px;opacity:.75">' + missionText(m) + '</div>';
   h += '</div>';
   if (!r.first) h += '<div style="font-size:12px;margin:-6px 0 10px;opacity:.7">Livello già superato: monete dimezzate</div>';
   return h;
+}
+
+// ---- regali volanti: passano mentre si gioca, si toccano al volo ----
+const nextGiftDelay = () => { const p = giftPlan(G.diff.bonus); return p.min + G.giftRnd() * (p.max - p.min); };
+function removeGift() {
+  if (!G.gift) return;
+  G.gift.el.remove();
+  G.gift = null;
+  G.giftNext = G.rt + nextGiftDelay();
+}
+function spawnGift() {
+  const el = document.createElement('button');
+  el.className = 'gift';
+  el.setAttribute('aria-label', 'Regalo volante');
+  el.innerHTML = '<i class="bal"></i><b>🎁</b>';
+  const g = { el, t: 0, dur: 8, dir: G.giftRnd() < 0.5 ? 1 : -1, y: 31 + G.giftRnd() * 11 };
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); takeGift(g); });
+  G.gift = g;
+  G.giftCount++;
+  placeGift(g);
+  ui.gifts.appendChild(el);
+}
+function placeGift(g) {
+  const u = g.t / g.dur;
+  g.el.style.left = (g.dir > 0 ? -10 + 120 * u : 110 - 120 * u).toFixed(2) + '%';
+  g.el.style.top = (g.y + Math.sin(g.t * 2.4) * 2).toFixed(2) + '%';
+}
+function tickGift(dt) {
+  if (G.phase !== 'play') { removeGift(); return; }
+  if (G.gift) {
+    G.gift.t += dt;
+    if (G.gift.t >= G.gift.dur) removeGift();
+    else placeGift(G.gift);
+  } else if (G.giftCount < giftPlan(G.diff.bonus).count && G.rt >= G.giftNext) spawnGift();
+}
+function takeGift(g) {
+  if (G.gift !== g || paused || G.phase !== 'play') return;
+  const r = giftReward(G.giftRnd);
+  if (r.coins) profile.coins += r.coins;
+  if (r.inv) profile.inv[r.inv]++;
+  const el = document.createElement('div');
+  el.className = 'ft gold';
+  el.textContent = r.coins ? '+' + r.coins + ' 🪙' : '+1 ' + BOOSTERS[r.inv].name;
+  el.style.left = Math.min(80, Math.max(20, parseFloat(g.el.style.left))) + '%';
+  el.style.top = g.el.style.top;
+  ui.fx.appendChild(el);
+  setTimeout(() => el.remove(), 1600);
+  removeGift();
+  sfx.special();
+  saveProfile();
+  paintCoins();
+  refreshBoosters();
+}
+
+// ---- ruota della fortuna a fine livello ----
+(() => {
+  const step = 360 / WHEEL.length;
+  ui.whDisc.style.background = 'conic-gradient(' + WHEEL.map((p, i) => p.color + ' ' + i * step + 'deg ' + (i + 1) * step + 'deg').join(',') + ')';
+  ui.whDisc.innerHTML = WHEEL.map((p, i) => '<span style="transform: rotate(' + (i + 0.5) * step + 'deg) translateY(-80px)">' + p.label + '</span>').join('');
+})();
+function openWheel(res, done) {
+  const gameRef = G;
+  const SPIN = 3.2;
+  ui.whDisc.style.transition = 'none';
+  ui.whDisc.style.transform = 'rotate(0deg)';
+  ui.whMsg.textContent = 'Monete del livello: ' + res.coins;
+  ui.whBtn.textContent = 'Gira!';
+  ui.whBtn.disabled = false;
+  ui.whBtn.onclick = () => {
+    ui.whBtn.disabled = true;
+    const i = spinWheel(Math.random);
+    const gain = wheelGain(i, res.coins);
+    // il premio si assegna subito (così non si perde se si chiude la pagina), si mostra quando il disco si ferma
+    profile.coins += gain.coins;
+    if (gain.inv) profile.inv[gain.inv]++;
+    saveProfile();
+    res.coins += gain.coins;
+    res.wheel = WHEEL[i].label;
+    void ui.whDisc.offsetWidth;
+    ui.whDisc.style.transition = 'transform ' + SPIN + 's cubic-bezier(.12,.7,.12,1)';
+    ui.whDisc.style.transform = 'rotate(' + wheelAngle(i, 5, Math.random() * 2 - 1) + 'deg)';
+    sfx.wheel(SPIN);
+    setTimeout(() => {
+      if (G !== gameRef) return;
+      ui.whMsg.textContent = gain.inv ? 'Hai vinto: +1 ' + BOOSTERS[gain.inv].name + '!' : 'Hai vinto: +' + gain.coins + ' monete!';
+      sfx.special();
+      paintCoins();
+      refreshBoosters();
+      ui.whBtn.textContent = 'Continua';
+      ui.whBtn.disabled = false;
+      ui.whBtn.onclick = () => { ui.wheel.classList.remove('show'); done(); };
+    }, SPIN * 1000 + 150);
+  };
+  ui.wheel.classList.add('show');
 }
 
 // ---- negozio dei bonus ----
@@ -1972,10 +2128,11 @@ function openLevels() {
     const d = difficultyOf(n);
     const best = profile.best[n];
     // sotto il numero: le stelle ottenute (se già completato) oppure la difficoltà
-    b.innerHTML = '<span>' + n + '</span><small' + (best ? ' class="perf"' : '') + '>' + (best ? '★'.repeat(best.stars) + '☆'.repeat(3 - best.stars) : '●'.repeat(d.stars) + '○'.repeat(5 - d.stars)) + '</small>';
+    b.innerHTML = '<span>' + n + '</span><small' + (best ? ' class="perf"' : '') + '>' + (best ? '★'.repeat(best.stars) + '☆'.repeat(3 - best.stars) : d.bonus ? '🎁' : '●'.repeat(d.stars) + '○'.repeat(5 - d.stars)) + '</small>';
     b.title = 'Livello ' + n + ' · ' + d.name + (best ? ' · record ' + best.score : '');
     if (n < max) b.classList.add('done');
     if (n > 1 && n % 5 === 0) b.classList.add('hard');
+    if (d.bonus) b.classList.add('bonus');
     if (G && n === G.n) b.classList.add('cur');
     b.disabled = n > max;
     b.onclick = () => { ui.levels.classList.remove('show'); ui.overlay.classList.remove('show'); paused = false; ui.pause.classList.remove('on'); startLevel(n); };
@@ -2542,6 +2699,8 @@ window.__game = {
   boost: (name, arg) => ({ vip: useVip, shuffle: useShuffle, arrange: useArrange, turret: useTurret, hint: useHint })[name](arg),
   step: (dt, n = 1) => { for (let i = 0; i < n; i++) update(dt); },
   advance,
+  openWheel,
+  spawnGift,
   get speed() { return speed; },
   busy: () => worldBusy(),
 };

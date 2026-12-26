@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { difficultyOf, generateLevel as generateLevelRaw, buildOccupancy, exitPlan, isPathClear, pathCells, vehicleCells, SLOT_COUNT, freeVehicles } from '../src/levelgen.js';
+import { difficultyOf, isBonus, generateLevel as generateLevelRaw, buildOccupancy, exitPlan, isPathClear, pathCells, vehicleCells, SLOT_COUNT, freeVehicles } from '../src/levelgen.js';
 import { playPlan, measure, makeRingState, settle, parkVehicle } from '../src/ringsim.js';
 import { solve } from '../src/solver.js';
 
@@ -35,7 +35,8 @@ for (let n = 1; n <= 60; n++) {
 }
 // più si avanza, più veicoli da usare (e griglie più grandi): la media per blocchi di 10 livelli non cala mai
 {
-  const blockAvg = (a) => { let t = 0; for (let n = a; n < a + 10; n++) t += generateLevel(n).vehicles.length; return t / 10; };
+  // i livelli bonus (piccoli di proposito) restano fuori dai confronti di crescita
+  const blockAvg = (a) => { let t = 0, c = 0; for (let n = a; n < a + 10; n++) if (!isBonus(n)) { t += generateLevel(n).vehicles.length; c++; } return t / c; };
   const b = [1, 11, 21, 31, 41, 51].map(blockAvg);
   console.log('veicoli medi per blocco di 10 livelli:', b.map((x) => x.toFixed(1)).join(' → '));
   // cresce a ogni blocco finché la griglia lo permette (circa fino al livello 40), poi resta al massimo che ci sta (non cala)
@@ -47,7 +48,7 @@ for (let n = 1; n <= 60; n++) {
   for (let n = 1; n <= 60; n++) {
     const l = generateLevel(n);
     assert.ok(l.cols <= 11 && l.rows <= 11 && l.rows >= l.cols - 1 && l.rows <= l.cols + 1, `L${n}: griglia ${l.cols}x${l.rows}`);
-    if (n > 5) assert.ok(l.cols >= generateLevel(n - 5).cols, `L${n}: la griglia rimpicciolisce`);
+    if (n > 5 && !isBonus(n) && !isBonus(n - 5)) assert.ok(l.cols >= generateLevel(n - 5).cols, `L${n}: la griglia rimpicciolisce`);
   }
   console.log('OK: veicoli e griglia crescono con i livelli');
 }
@@ -194,6 +195,19 @@ for (let n = 1; n <= 40; n++) {
 }
 console.log(`OK: booster verificati su ${boosterChecks} livelli, suggerimenti su ${hintChecks}`);
 
+// livelli bonus: piccoli, veloci e facili anche giocando d'istinto
+{
+  for (let n = 6; n <= 56; n += 5) {
+    assert.ok(isBonus(n) && difficultyOf(n).bonus, `L${n}: dovrebbe essere bonus`);
+    const lvl = generateLevel(n);
+    assert.ok(lvl.vehicles.length <= 15 && lvl.cols === 6, `L${n}: bonus troppo grande (${lvl.vehicles.length})`);
+    assert.ok(lvl.belt.length < generateLevel(n - 1).belt.length + 40, `L${n}: bonus troppo lungo`);
+    const x = measure(lvl, mulberry32, 20, n);
+    assert.ok(x.greedy >= 0.9 && x.random >= 0.7, `L${n}: bonus non facile (${x.random}, ${x.greedy})`);
+  }
+  console.log('OK: livelli bonus (piccoli e facili)');
+}
+
 // il risolutore riconosce le situazioni perse (slot pieni di veicoli che non possono riempirsi) e quelle ancora vincibili
 {
   let lost = 0, win = 0;
@@ -228,6 +242,7 @@ console.log(`OK: booster verificati su ${boosterChecks} livelli, suggerimenti su
 {
   let prev = 0, maxStars = 0;
   for (let n = 1; n <= 80; n++) {
+    if (isBonus(n)) continue;
     const d = difficultyOf(n);
     assert.ok(d.stars >= 1 && d.stars <= 5, `L${n}: stelle fuori intervallo`);
     assert.ok(d.mult >= 1, `L${n}: moltiplicatore < 1`);
@@ -241,7 +256,7 @@ console.log(`OK: booster verificati su ${boosterChecks} livelli, suggerimenti su
   assert.ok(difficultyOf(30).name === 'Molto difficile' && difficultyOf(30).stars === 4, 'L30 deve essere molto difficile');
   assert.ok(difficultyOf(10).mult > difficultyOf(9).mult, 'i livelli duri valgono di più');
   // la difficoltà "media" di blocchi di 10 livelli è strettamente crescente fino al massimo
-  const avg = (a) => { let t = 0; for (let n = a; n < a + 10; n++) t += difficultyOf(n).mult; return t / 10; };
+  const avg = (a) => { let t = 0, c = 0; for (let n = a; n < a + 10; n++) if (!isBonus(n)) { t += difficultyOf(n).mult; c++; } return t / c; };
   assert.ok(avg(1) < avg(11) && avg(11) < avg(21) && avg(21) < avg(31) && avg(31) < avg(41) && avg(41) <= avg(51), 'difficoltà non crescente');
   console.log('OK: difficoltà crescente (da ' + difficultyOf(1).name + ' a ' + difficultyOf(80).name + ')');
 }
@@ -249,7 +264,7 @@ console.log(`OK: booster verificati su ${boosterChecks} livelli, suggerimenti su
 // difficoltà MISURATA (modello dell'anello): più si sale, meno chi gioca "d'istinto" riesce a vincere, ma chi ragiona sì
 {
   const tiers = { 1: [], 2: [], 3: [], 4: [], 5: [] };
-  for (let n = 1; n <= 90; n += 3) tiers[difficultyOf(n).stars].push(n);
+  for (let n = 1; n <= 90; n += 3) if (!isBonus(n)) tiers[difficultyOf(n).stars].push(n);
   const avg = {};
   for (const [stars, list] of Object.entries(tiers)) {
     let r = 0, g = 0, m = 0;

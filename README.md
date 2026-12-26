@@ -41,6 +41,7 @@ npm test        # missioni/premi giornalieri, mondi/sfide/collezione + ogni live
 - `src/solver.js` – risolutore: dallo stato reale della partita cerca una sequenza di mosse che vince. Alimenta **Aiuto**, la verifica di **Disporre** e i test.
 - `src/missions.js` – premio giornaliero (serie di 7 giorni) e missioni del giorno: modulo puro, testato da `test/missions.test.mjs`.
 - `src/worlds.js`, `src/challenges.js`, `src/collection.js` – moduli puri per mondi (ogni 20 livelli), sfide a tempo e collezione (vernici, cappelli, album, passeggeri speciali): testati da `test/extras.test.mjs`.
+- `src/surprises.js` – modulo puro per veicoli «?», regali volanti e ruota della fortuna.
 - `src/accessories.js` – geometrie dei cappelli e dei cimieri dei passeggeri speciali (istanziate dall'anello in `belt.js`).
 - `src/confetti.js` – festa di coriandoli a fine livello (canvas 2D a tutto schermo).
 - `src/belt.js` – anello rotante, rami di alimentazione, vuoti, imbarco al cancello.
@@ -97,6 +98,13 @@ Il pulsante 🎁 (sotto 🔊 e 🎸) apre il pannello **Premi e missioni**; il p
 - **Sfide a tempo** (dal livello 3): dopo 25 s di gioco compare una sfida in alto («Fai salire N passeggeri», «Fai partire 2 veicoli», «Fai partire 2 veicoli senza errori», 25-40 s). Le richieste sono tarate sul ritmo reale misurato giocando col risolutore (~1 passeggero/s, un veicolo ogni 8-16 s): servono circa il 60% di quel ritmo. Premio: 15-35 monete, a volte un Aiuto. Al massimo 3 per livello, con almeno 35 s di pausa tra una e l'altra.
 - **Mondi**: ogni 20 livelli cambia ambiente: 🌸 Giardino (1-20), 🏖️ Spiaggia (21-40), ⛄ Neve (41-60), 🌃 Città di notte (61-80), 🎸 Palco rock (81-100), poi si ricomincia. All'ingresso di un mondo nuovo compare una nota nel banner. Il pulsante 🎸 forza il palco rock su ogni livello (e torna ai mondi alla pressione successiva); si può anche provare un mondo con `?theme=spiaggia|neve|notte|rock`.
 - **Collezione** (pulsante 🎨): *vernici* per i veicoli (Standard, Lucida 150, Opaca 120, Neon 250, Caramella 300 monete) e *cappelli* per tutti i passeggeri (Nessuno, Festa 80, Berretto 100, Fiore 100, Cilindro 140, Babbo 160). Si comprano con le monete e si equipaggiano subito; la scelta è salvata nel profilo (`trafficProfile.coll`). Tre sezioni d'album danno un premio una tantum: tutte le vernici (120 monete), tutti i cappelli (150), tutti e tre i passeggeri speciali scoperti (100 monete + Mescola).
+
+## Sorprese
+
+- **Livelli bonus** (6, 11, 16, …: quello dopo ogni livello «duro»): griglia 6×7, 10-15 veicoli, grandi file dello stesso colore, facili. Monete ×3, passeggeri speciali in abbondanza e pioggia di regali.
+- **Veicoli «?»** (dal livello 4): alcuni veicoli bloccati nascondono il colore, che si scopre quando hanno la strada libera. Le regole e la risolvibilità non cambiano.
+- **Regali volanti**: palloncini con un regalo attraversano lo schermo mentre si gioca (al massimo 4 per livello, 7 nei bonus). Toccandoli si vincono monete o un bonus. I tempi sono in secondi reali, quindi la velocità 8× non ne fa comparire di più.
+- **Ruota della fortuna**: la prima volta che si supera un livello, otto spicchi di uguale probabilità: monete del livello ×2, ×3 o ×5, +20/+40/+60 monete, +1 Aiuto o +1 Mescola.
 
 ## Suoni e tema "Rock"
 

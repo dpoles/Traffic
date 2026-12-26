@@ -213,6 +213,19 @@ export function createAudio(opts = {}) {
       [79, 83, 86, 91, 95].forEach((m, i) => tone({ type: 'square', f0: hz(m), t: t + i * 0.07, dur: 0.18, vol: 0.07 }));
       tone({ type: 'sine', f0: hz(103), t: t + 0.35, dur: 0.4, vol: 0.08 });
     },
+    // si scopre il colore di un veicolo "?"
+    reveal() {
+      if (!live()) return;
+      const t = now();
+      tone({ type: 'sine', f0: hz(84), f1: hz(96), t, dur: 0.16, vol: 0.12 });
+      tone({ type: 'triangle', f0: hz(103), t: t + 0.1, dur: 0.18, vol: 0.07 });
+    },
+    // ruota della fortuna: ticchettio che rallenta insieme al disco
+    wheel(dur = 3.2) {
+      if (!live()) return;
+      const t = now();
+      for (let k = 0; k < 26; k++) tone({ type: 'square', f0: 1500, f1: 900, t: t + dur * Math.pow(k / 26, 1.9), dur: 0.025, vol: 0.06 });
+    },
     // nuova sfida a tempo
     challenge() {
       if (!live()) return;
